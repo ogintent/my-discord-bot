@@ -223,7 +223,7 @@ async def on_app_error(interaction: discord.Interaction, error):
         await interaction.response.send_message(msg, ephemeral=True)
 
 def staff_role(guild):
-    """The staff role of a server: set with /serverconfig, else the STAFF_ROLE_ID variable, else a role named Staff."""
+    """The staff role of a server: set with /staffrole, else the STAFF_ROLE_ID variable, else a role named Staff."""
     if guild is None:
         return None
     for rid in (gcfg(guild).get('staff_role'), STAFF_ROLE_ID):
@@ -416,11 +416,13 @@ async def create_ticket(guild, user, kind):
     label, emoji = TICKET_TYPES[kind]
     staff = staff_role(guild)
     overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False), user: discord.PermissionOverwrite(view_channel=True, send_messages=True, attach_files=True), staff: discord.PermissionOverwrite(view_channel=True, send_messages=True), guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True)}
+    overwrites.pop(None, None)
     report = kind == 'staffreport'
     esc = guild.get_role(ESCALATE_ROLE_ID) if ESCALATE_ROLE_ID else None
     mgr = find_manager_role(guild) if report else None
     if report:
-        overwrites[staff] = discord.PermissionOverwrite(view_channel=False)
+        if staff is not None:
+            overwrites[staff] = discord.PermissionOverwrite(view_channel=False)
         if esc is not None:
             overwrites[esc] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
         if mgr is not None:
@@ -896,7 +898,7 @@ async def help_cmd(interaction: discord.Interaction):
     e.add_field(name='🎉 Community', value='/giveaway · /staffapps · /verifypanel · /boosterpanel · /discount · /ai (ticket AI)', inline=False)
     e.add_field(name='🛒 Shop', value='/products · /calc · /recommend · /afk · /discount · /vouch · /suggest', inline=False)
     e.add_field(name='🎟️ Ticket Tools', value='/claim · /unclaim · /transfer · /rename · /priority · /autoclose (staff)', inline=False)
-    e.add_field(name='💼 Shop Admin', value='/status (everyone) · /setstatus · /statusboard · /serverconfig · /dmkey · /sentkeys (owner) · /keygen · /activekeys · /hwidreset · /bindkey · /revoke · /keycheck · /blacklist · /backup · /restore · /savedata (staff)', inline=False)
+    e.add_field(name='💼 Shop Admin', value='/status (everyone) · /setstatus · /statusboard · /staffrole · /dmkey · /sentkeys (owner) · /keygen · /activekeys · /hwidreset · /bindkey · /revoke · /keycheck · /blacklist · /backup · /restore · /savedata (staff)', inline=False)
     e.add_field(name='⚙️ Server Tools', value='/scamguard · /mediapanel · /staffactivitycheck · /stafftos · /partnership · /fixchannels · /fixroles · /welcome · /announce · /sticky · /suggestchannel · /staffstats (staff)', inline=False)
     e.add_field(name='💬 Info & Fun', value='/ping · /tos · /serverinfo · /userinfo · /avatar · /poll · /8ball · /coinflip · /roll', inline=False)
     await interaction.response.send_message(embed=e)
@@ -2822,7 +2824,7 @@ class Tools(commands.Cog):
         self.bot.data['faq'] = {'channel': channel.id, 'message': msg.id}
         self.bot.save_data()
         await interaction.followup.send(f'✅ FAQ posted in {channel.mention}. It refreshes whenever you change the AI info with `/ai setinfo`.', ephemeral=True)
-PRODUCTS = [('Rebooted.lol', [('Rebooted.lol 1 Month Key', '$20.00'), ('Rebooted.lol 2 Month Key', '$25.00'), ('Rebooted.lol Year Key', '$35.00'), ('Rebooted.lol Spoofer 3 Month Key', '$30.00'), ('Rebooted HWID Temp Spoofer Day Key', '$5.99')]), ('Spoofers', [('Temp Spoofer', '$25.00'), ('Perm Spoofer', '$20.00'), ('Retrac Temp-Spoofer', '$25.00'), ('FiveM Temp Spoofer', '$40.00')]), ('Rainbow Six Siege', [('Rainbow Six Siege External Lifetime', '$35.00'), ('R6 Unlock All Tool', '$15.00'), ('R6 AI Aimbot + Recoil Scripts + Triggerbot', '$10.00'), ('DemoWare Recoil + Spread (R6)', '$13.99')]), ('Fortnite', [('Fortnite Internal', '$39.99'), ('Crisis Fortnite External', '$19.99')]), ('Rob Run', [('Rob Run Day Key', '$5.00'), ('Nova Rob Run Private', '$19.99')]), ('Other', [('Steam, Discord, Epic Games Generator', '$34.99')])]
+PRODUCTS = [('Rebooted.lol', [('Rebooted.lol 1 Month Key', '$20.00'), ('Rebooted.lol 2 Month Key', '$25.00'), ('Rebooted.lol Year Key', '$35.00'), ('Rebooted.lol Spoofer 3 Month Key', '$30.00'), ('Rebooted HWID Temp Spoofer Day Key', '$5.99')]), ('Spoofers', [('Temp Spoofer', '$25.00'), ('Perm Spoofer', '$20.00'), ('Retrac Temp-Spoofer', '$25.00'), ('FiveM Temp Spoofer', '$40.00')]), ('Rainbow Six Siege', [('Rainbow Six Siege External Lifetime', '$35.00'), ('R6 Unlock All Tool', '$15.00'), ('R6 AI Aimbot + Recoil Scripts + Triggerbot', '$10.00'), ('DemoWare Recoil + Spread (R6)', '$13.99')]), ('Fortnite', [('Fortnite Internal', '$39.99'), ('Crisis Fortnite External', '$19.99')]), ('Rob Run', [('Rob Run Day Key', '$5.00')]), ('Other', [('Steam, Discord, Epic Games Generator', '$34.99')])]
 PAYMENTS_ACCEPTED = ['Cash App', 'Zelle', 'PayPal', 'Venmo']
 REFUND_POLICY = ["Refunds are only issued if the product doesn't work.", 'Exchanges are available upon request.']
 
@@ -3284,7 +3286,7 @@ async def mediapanel(interaction: discord.Interaction):
     await interaction.response.send_message('Media panel posted.', ephemeral=True)
 from decimal import Decimal, ROUND_HALF_UP
 PUBLIC_CMDS = {'keycheck', 'close', 'vouch', 'vouchstats', 'website', 'help', 'ping', 'serverinfo', 'userinfo', 'avatar', 'poll', '8ball', 'coinflip', 'roll', 'products', 'status', 'tos', 'afk', 'suggest', 'calc', 'recommend'}
-PERM_BY_CMD = {'stafftos': 'administrator', 'sentkeys': 'administrator', 'serverconfig': 'administrator', 'activekeys': 'manage_messages', 'keygen': 'manage_messages', 'hwidreset': 'manage_messages', 'bindkey': 'manage_messages', 'revoke': 'manage_messages', 'savedata': 'administrator', 'backup': 'administrator', 'restore': 'administrator', 'statusboard': 'administrator', 'blacklist': 'ban_members', 'fixroles': 'administrator', 'fixchannels': 'administrator', 'partnership': 'manage_messages', 'ticketpanel': 'administrator', 'purgetickets': 'administrator', 'setwebsite': 'administrator', 'setimage': 'administrator', 'mediapanel': 'administrator', 'verifypanel': 'administrator', 'boosterpanel': 'administrator', 'bothealth': 'administrator', 'tools': 'administrator', 'antinuke': 'administrator', 'kick': 'kick_members', 'ban': 'ban_members', 'idban': 'ban_members', 'softban': 'ban_members', 'unban': 'ban_members', 'timeout': 'moderate_members', 'untimeout': 'moderate_members', 'warn': 'moderate_members', 'warnings': 'moderate_members', 'delwarn': 'moderate_members', 'clearwarnings': 'moderate_members', 'nick': 'manage_nicknames', 'addrole': 'manage_roles', 'removerole': 'manage_roles', 'purge': 'manage_messages', 'slowmode': 'manage_channels', 'lock': 'manage_channels', 'unlock': 'manage_channels', 'embed': 'manage_guild', 'antispam': 'manage_guild', 'staffapps': 'manage_guild', 'staffactivitycheck': 'manage_guild'}
+PERM_BY_CMD = {'stafftos': 'administrator', 'sentkeys': 'administrator', 'staffrole': 'administrator', 'activekeys': 'manage_messages', 'keygen': 'manage_messages', 'hwidreset': 'manage_messages', 'bindkey': 'manage_messages', 'revoke': 'manage_messages', 'savedata': 'administrator', 'backup': 'administrator', 'restore': 'administrator', 'statusboard': 'administrator', 'blacklist': 'ban_members', 'fixroles': 'administrator', 'fixchannels': 'administrator', 'partnership': 'manage_messages', 'ticketpanel': 'administrator', 'purgetickets': 'administrator', 'setwebsite': 'administrator', 'setimage': 'administrator', 'mediapanel': 'administrator', 'verifypanel': 'administrator', 'boosterpanel': 'administrator', 'bothealth': 'administrator', 'tools': 'administrator', 'antinuke': 'administrator', 'kick': 'kick_members', 'ban': 'ban_members', 'idban': 'ban_members', 'softban': 'ban_members', 'unban': 'ban_members', 'timeout': 'moderate_members', 'untimeout': 'moderate_members', 'warn': 'moderate_members', 'warnings': 'moderate_members', 'delwarn': 'moderate_members', 'clearwarnings': 'moderate_members', 'nick': 'manage_nicknames', 'addrole': 'manage_roles', 'removerole': 'manage_roles', 'purge': 'manage_messages', 'slowmode': 'manage_channels', 'lock': 'manage_channels', 'unlock': 'manage_channels', 'embed': 'manage_guild', 'antispam': 'manage_guild', 'staffapps': 'manage_guild', 'staffactivitycheck': 'manage_guild'}
 
 def apply_visibility(tree):
     """Members only see the commands they are allowed to use. Staff commands default to Manage Messages."""
@@ -4957,27 +4959,49 @@ import secrets
 from datetime import date
 KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
-@bot.tree.command(name='serverconfig', description="Set this server's staff role and log channels (admin)")
-@app_commands.describe(staffrole='The role that counts as staff here', logchannel='Where logs, transcripts and key deliveries go', modlogchannel='Where moderation logs go (optional)')
+@bot.tree.command(name='staffrole', description="Set this server's staff role and give it access to tickets (admin)")
+@app_commands.describe(role='The role that counts as staff in this server', give_permissions='Also give the role Manage Messages so staff commands show up for them (default: yes)', logchannel='Where transcripts, key deliveries and logs go (optional)', modlogchannel='Where moderation logs go (optional)')
 @app_commands.checks.has_permissions(administrator=True)
-async def serverconfig(interaction: discord.Interaction, staffrole: Optional[discord.Role]=None, logchannel: Optional[discord.TextChannel]=None, modlogchannel: Optional[discord.TextChannel]=None):
+async def staffrole_cmd(interaction: discord.Interaction, role: Optional[discord.Role]=None, give_permissions: bool=True, logchannel: Optional[discord.TextChannel]=None, modlogchannel: Optional[discord.TextChannel]=None):
     g = interaction.guild
     c = gcfg(g)
-    if staffrole:
-        c['staff_role'] = staffrole.id
+    await interaction.response.defer(ephemeral=True)
+    lines = []
+    if role is not None:
+        c['staff_role'] = role.id
+        lines.append(f'🛡️ Staff role set to {role.mention}.')
+        if give_permissions and (not role.permissions.manage_messages):
+            try:
+                await role.edit(permissions=discord.Permissions(role.permissions.value | discord.Permissions(manage_messages=True).value), reason='Staff role set with /staffrole')
+                lines.append('✅ Gave the role **Manage Messages** (staff commands now show for them).')
+            except discord.HTTPException:
+                lines.append('⚠️ I could not edit that role. Move my bot role **above** it in Server Settings → Roles, or give it **Manage Messages** yourself.')
+        done = failed = 0
+        for ch in g.text_channels:
+            if not is_ticket(ch) or is_report(ch):
+                continue
+            try:
+                await ch.set_permissions(role, view_channel=True, send_messages=True, attach_files=True, reason='Staff role set with /staffrole')
+                done += 1
+            except discord.HTTPException:
+                failed += 1
+        lines.append(f'🎫 Gave the role access to **{done}** open ticket(s).' + (f' ({failed} failed, check my permissions.)' if failed else ''))
+        lines.append('New tickets will include this role automatically.')
     if logchannel:
         c['log_channel'] = logchannel.id
+        lines.append(f'📜 Log channel: {logchannel.mention}')
     if modlogchannel:
         c['modlog_channel'] = modlogchannel.id
-    if staffrole or logchannel or modlogchannel:
+        lines.append(f'🔨 Mod log channel: {modlogchannel.mention}')
+    if role or logchannel or modlogchannel:
         save_data()
     sr, lc, mc = (staff_role(g), log_channel(g), mod_log_channel(g))
-    e = Embed(title=f'⚙️ Settings for {g.name}', color=discord.Color.blurple())
-    e.add_field(name='🛡️ Staff role', value=sr.mention if sr else '❌ not set. Use `staffrole`', inline=False)
-    e.add_field(name='📜 Log channel', value=lc.mention if lc else '❌ not set. Use `logchannel`', inline=False)
-    e.add_field(name='🔨 Mod log channel', value=mc.mention if mc else 'not set (optional)', inline=False)
-    e.set_footer(text='Every server has its own settings, products status, giveaways, filters and so on.')
-    await interaction.response.send_message(embed=e, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+    e = Embed(title=f'⚙️ Staff setup for {g.name}', description='\n'.join(lines) or 'Showing the current settings. Pick a `role` to set the staff role.', color=discord.Color.green() if role else discord.Color.blurple())
+    e.add_field(name='🛡️ Staff role', value=sr.mention if sr else '❌ not set. Run `/staffrole role:@YourStaffRole`', inline=False)
+    e.add_field(name='📜 Log channel', value=lc.mention if lc else 'not set (optional)', inline=True)
+    e.add_field(name='🔨 Mod log channel', value=mc.mention if mc else 'not set (optional)', inline=True)
+    e.set_footer(text='Every server has its own settings.')
+    await interaction.followup.send(embed=e, allowed_mentions=discord.AllowedMentions.none())
 KEY_SECRET = 'FrontlineCheats2026KeyAuth-v1'
 KEY_PRODUCT = 'Frontline Cheats X DemoWare'
 KEY_FOOTER = f'{BUSINESS_NAME} • {INVITE_FOOTER}'
