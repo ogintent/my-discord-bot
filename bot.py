@@ -7,9 +7,9 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from dotenv import load_dotenv
 load_dotenv()
-STAFF_ROLE_ID = int(os.getenv('STAFF_ROLE_ID'))
-LOG_CHANNEL_ID = int(os.getenv('LOG_CHANNEL_ID'))
-REVIEW_CHANNEL_ID = int(os.getenv('REVIEW_CHANNEL_ID'))
+STAFF_ROLE_ID = int(os.getenv('STAFF_ROLE_ID', '0'))
+LOG_CHANNEL_ID = int(os.getenv('LOG_CHANNEL_ID', '0'))
+REVIEW_CHANNEL_ID = int(os.getenv('REVIEW_CHANNEL_ID', '0'))
 CATEGORY_ID = int(os.getenv('TICKET_CATEGORY_ID', '0'))
 ESCALATE_ROLE_ID = int(os.getenv('ESCALATE_ROLE_ID', '0'))
 GUILD_ID = int(os.getenv('GUILD_ID', '0'))
@@ -335,11 +335,12 @@ class ReviewModal(discord.ui.Modal, title='Leave a review'):
         self.stars = stars
 
     async def on_submit(self, interaction: discord.Interaction):
-        ch = bot.get_channel(REVIEW_CHANNEL_ID)
+        ch = bot.get_channel(REVIEW_CHANNEL_ID) or bot.get_channel(VOUCH_CHANNEL_ID) or bot.get_channel(LOG_CHANNEL_ID)
         e = Embed(title='New Review', description=self.comment.value or 'No comment', color=discord.Color.gold())
         e.add_field(name='Rating', value='⭐' * self.stars)
         e.set_author(name=str(interaction.user), icon_url=interaction.user.display_avatar.url)
-        await ch.send(embed=e)
+        if ch is not None:
+            await ch.send(embed=e)
         await interaction.response.send_message('Thanks for your review!')
 
 class ReviewView(discord.ui.View):
@@ -660,6 +661,27 @@ async def purgetickets(interaction: discord.Interaction, save_transcripts: bool=
         return await interaction.response.send_message('There are no open tickets.', ephemeral=True)
     note = ' Transcripts will be saved first.' if save_transcripts else ' Transcripts will NOT be saved.'
     await interaction.response.send_message(f'⚠️ This will permanently delete **{count}** ticket channel(s).{note}\nAre you sure?', view=PurgeTicketsView(interaction.user, save_transcripts), ephemeral=True)
+PAY_CASHAPP = '$erxploit'
+PAY_ZELLE = 'ping @oofnaition'
+PAY_PAYPAL = 'raulsanchez.jr85@gmail.com'
+PAY_VENMO = 'rlito-sz90'
+PAY_LTC = 'LWVPhEemkqoqQ93B44tUVdVfFK5u3dyUnX'
+PAY_BTC = 'bc1qgjwtk3r70mpf2ckquxpatuhxalq0lant5kyvgn'
+
+@bot.tree.command(name='payments', description='Send all payment options (staff)')
+@staff_only()
+async def payments(interaction: discord.Interaction):
+    e = Embed(title=f'💳 {BUSINESS_NAME} • Payment Options', description=f'Choose a method below.\n{DIV}', color=PANEL_COLOR)
+    e.add_field(name='💵 Cash App', value=f'`{PAY_CASHAPP}`', inline=True)
+    e.add_field(name='🏦 Zelle', value=f'`{PAY_ZELLE}`', inline=True)
+    e.add_field(name='🅿️ PayPal', value=f'`{PAY_PAYPAL}`', inline=False)
+    e.add_field(name='💸 Venmo', value=f'`{PAY_VENMO}`', inline=True)
+    e.add_field(name='🪙 Litecoin (LTC)', value=f'```{PAY_LTC}```', inline=False)
+    e.add_field(name='₿ Bitcoin (BTC)', value=f'```{PAY_BTC}```', inline=False)
+    e.add_field(name='✅ After you pay', value='Send proof of payment in your ticket so staff can deliver your order.', inline=False)
+    if guild_icon(interaction.guild):
+        e.set_thumbnail(url=guild_icon(interaction.guild))
+    await interaction.response.send_message(embed=e)
 
 @bot.tree.command(name='website', description='Get our website link')
 async def website(interaction: discord.Interaction):
@@ -2825,7 +2847,7 @@ class Tools(commands.Cog):
         self.bot.save_data()
         await interaction.followup.send(f'✅ FAQ posted in {channel.mention}. It refreshes whenever you change the AI info with `/ai setinfo`.', ephemeral=True)
 PRODUCTS = [('Rebooted.lol', [('Rebooted.lol 1 Month Key', '$20.00'), ('Rebooted.lol 2 Month Key', '$25.00'), ('Rebooted.lol Year Key', '$35.00'), ('Rebooted.lol Spoofer 3 Month Key', '$30.00'), ('Rebooted HWID Temp Spoofer Day Key', '$5.99')]), ('Spoofers', [('Temp Spoofer', '$25.00'), ('Perm Spoofer', '$20.00'), ('Retrac Temp-Spoofer', '$25.00'), ('FiveM Temp Spoofer', '$40.00')]), ('Rainbow Six Siege', [('Rainbow Six Siege External Lifetime', '$35.00'), ('R6 Unlock All Tool', '$15.00'), ('R6 AI Aimbot + Recoil Scripts + Triggerbot', '$10.00'), ('DemoWare Recoil + Spread (R6)', '$13.99')]), ('Fortnite', [('Fortnite Internal', '$39.99'), ('Crisis Fortnite External', '$19.99')]), ('Rob Run', [('Rob Run Day Key', '$5.00')]), ('Other', [('Steam, Discord, Epic Games Generator', '$34.99')])]
-PAYMENTS_ACCEPTED = ['Cash App', 'Zelle', 'PayPal', 'Venmo']
+PAYMENTS_ACCEPTED = ['Cash App', 'Zelle', 'PayPal', 'Venmo', 'Litecoin (LTC)', 'Bitcoin (BTC)']
 REFUND_POLICY = ["Refunds are only issued if the product doesn't work.", 'Exchanges are available upon request.']
 
 def shop_text():
