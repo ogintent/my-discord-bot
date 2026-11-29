@@ -16,13 +16,13 @@ GUILD_ID = int(os.getenv('GUILD_ID', '0'))
 VOUCH_ROLE_ID = int(os.getenv('VOUCH_ROLE_ID', '0'))
 VOUCH_CHANNEL_ID = int(os.getenv('VOUCH_CHANNEL_ID', '0'))
 MOD_LOG_CHANNEL_ID = int(os.getenv('MOD_LOG_CHANNEL_ID', '0'))
-BUSINESS_NAME = os.getenv('BUSINESS_NAME', 'Frontline Cheats X DemoWare')
-INVITE_FOOTER = os.getenv('INVITE_FOOTER', '.gg/frontlinecheats • .gg/demoware')
+BUSINESS_NAME = os.getenv('BUSINESS_NAME', 'DemoWare')
+INVITE_FOOTER = os.getenv('INVITE_FOOTER', '.gg/demoware')
 VOUCH_COOLDOWN_SECONDS = 30
 intents = discord.Intents.default()
 intents.message_content = os.getenv('MESSAGE_CONTENT') == '1'
 intents.members = os.getenv('MEMBERS_INTENT') == '1'
-PANEL_TITLE = '◆ Frontline Cheats X DemoWare Support'
+PANEL_TITLE = '◆ DemoWare Support'
 PANEL_LINES = ['TO PURCHASE MANUALLY, PRESS PURCHASE.', 'DO NOT ASK TO ASK. SIMPLY ASK YOUR QUESTION.', 'FOR MEDIA APPLICATIONS. PRESS "MEDIA" BUTTON.', 'FOR AUTOMATIC DELIVERY, USE THE WEBSITE.']
 PAYMENT_METHODS = ['💰 CRYPTO CURRENCIES', '💰 PAYPAL (FAMILY & FRIENDS) (MUST PAY ON DISCORD)', '💰 CASHAPP', '💰 CREDIT CARDS (MUST PAY ON DISCORD)', '💰 ZELLE (MUST PAY ON DISCORD)', '💰 VENMO (MUST PAY ON DISCORD)']
 PANEL_COLOR = 15844367
@@ -1608,8 +1608,8 @@ APP_COLOR = 15844367
 APP_COOLDOWN = 7 * 86400
 APP_QUESTIONS = [('Age & Date of Birth', 'Example: 19 - 04/12/2006'), ('Timezone & availability', 'Your timezone, which days you can be active, and about how many hours per day.'), ('Have you ever been staff for ANY OTHER cheating service?', 'If yes: which ones, your role, and why you left. If no, just say "No".'), ('Have you ever cheated with any of our cheats/products?', 'Be honest. If yes, which product(s) and roughly when.'), ('Do you have any previous reseller, support or moderation experience?', 'Where, what you did, and for how long.'), ('Have you ever been banned from, scammed, leaked from, or caused a chargeback with a cheat provider or community?', 'If yes, explain what happened.'), ('Why do you want to join our team?', 'A few sentences is fine.'), ('Why should we pick you over other applicants?', 'What makes you a good fit?'), ('A customer says one of our products got them banned and demands a refund. What do you do?', "Walk us through how you'd handle it."), ('A customer asks you to "go outside the ticket" or pay a way we don\'t accept. How do you respond?', 'What would you say or do?'), ('You notice another staff member breaking rules or leaking information. What do you do?', 'Be specific.'), ('Do you understand payment methods like crypto, PayPal and CashApp, and the risks of scams and chargebacks?', 'Explain what you know and any experience you have.'), ('Are you comfortable keeping all customer and company information private?', "Tell us how you'd handle sensitive information."), ('Anything else we should know?', 'Optional. Type "none" to skip.')]
 APP_QUICK = {0: 'Age & DOB', 2: 'Staff for another cheating service?', 3: 'Cheated with our products?'}
-APP_PANEL_DESC = "Want to join the **Frontline Cheats X DemoWare** team? Click **Apply** below and I'll send you the application in your DMs.\n\n**Before you apply**\n• Your DMs must be open\n• Be honest. We check everything\n• Be active, professional and mature\n\n**How it works**\n1️⃣ Click **Apply**\n2️⃣ Answer the questions in your DMs\n3️⃣ Our team reviews it and DMs you the result"
-VERIFY_DESC = 'Welcome to **Frontline Cheats X DemoWare**! 👋\n\nClick the button below to verify yourself and unlock the rest of the server.'
+APP_PANEL_DESC = "Want to join the **DemoWare** team? Click **Apply** below and I'll send you the application in your DMs.\n\n**Before you apply**\n• Your DMs must be open\n• Be honest. We check everything\n• Be active, professional and mature\n\n**How it works**\n1️⃣ Click **Apply**\n2️⃣ Answer the questions in your DMs\n3️⃣ Our team reviews it and DMs you the result"
+VERIFY_DESC = 'Welcome to **DemoWare**! 👋\n\nClick the button below to verify yourself and unlock the rest of the server.'
 BOOSTER_DISCOUNT = '20%'
 BOOSTER_PERKS = [f'💸 **{BOOSTER_DISCOUNT} off all orders**', '⚡ **Priority support** in your tickets', '🎨 An exclusive **Booster** role', '🎁 **Early access** to new products and restocks', '🎉 Access to **booster-only giveaways**']
 
@@ -2203,7 +2203,7 @@ class TicketAI(commands.GroupCog, name='ai'):
 
     async def ask(self, messages):
         import aiohttp
-        headers = {'Authorization': f'Bearer {GROQ_KEY.strip()}', 'Content-Type': 'application/json', 'User-Agent': 'FrontlineBot/1.0', 'Accept': 'application/json'}
+        headers = {'Authorization': f'Bearer {GROQ_KEY.strip()}', 'Content-Type': 'application/json', 'User-Agent': 'DemoWareBot/1.0', 'Accept': 'application/json'}
         last = ''
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as s:
             tried = []
@@ -3484,7 +3484,7 @@ class ScamGuard(commands.GroupCog, name='scamguard'):
                     await log.send(embed=Embed(title='🚨 Scam guard', description=f'{m.mention}: {detail}', color=discord.Color.red()))
                 except discord.HTTPException:
                     pass
-INVITE_URL = 'https://discord.gg/frontlinecheats'
+INVITE_URL = os.getenv('INVITE_URL', 'https://discord.gg/demoware')
 
 @bot.tree.command(name='partnership', description='Post the partnership ad with a Join button (staff)')
 @app_commands.describe(channel='Where to post it (default: this channel)')
@@ -3498,13 +3498,12 @@ async def partnership(interaction: discord.Interaction, channel: Optional[discor
     e.add_field(name='🛒 What we offer', value='• Rebooted.lol keys, spoofers (temp & perm), Rainbow Six Siege and Fortnite tools, and more\n• Payments: ' + ', '.join(PAYMENTS_ACCEPTED) + "\n• Refunds if the product doesn't work, and exchanges on request\n• Fast ticket support, giveaways and a vouch system\n• Referral program and creator program", inline=False)
     e.add_field(name="🤝 What we're looking for", value='• An active server with real members\n• A partnership channel where we can post our ad\n• We post yours in return', inline=False)
     e.add_field(name='📩 Want to partner?', value='Open a ticket in our server and choose **General Support**, or DM a staff member.', inline=False)
-    e.add_field(name='🔗 Invites', value=f'{INVITE_URL}\nhttps://discord.gg/demoware', inline=False)
+    e.add_field(name='🔗 Invite', value=INVITE_URL, inline=False)
     if interaction.guild.icon:
         e.set_thumbnail(url=interaction.guild.icon.url)
     e.set_footer(text=f'{BUSINESS_NAME} • Partnerships')
     view = discord.ui.View()
-    view.add_item(discord.ui.Button(label='Join Frontline Cheats', style=discord.ButtonStyle.link, url=INVITE_URL, emoji='🔥'))
-    view.add_item(discord.ui.Button(label='Join DemoWare', style=discord.ButtonStyle.link, url='https://discord.gg/demoware', emoji='🔥'))
+    view.add_item(discord.ui.Button(label='Join DemoWare', style=discord.ButtonStyle.link, url=INVITE_URL, emoji='🔥'))
     try:
         await ch.send(embed=e, view=view)
     except discord.HTTPException:
@@ -3680,7 +3679,7 @@ ROLE_STAFFISH = {'👑', '💻', '⚙️', '📋', '🛡️', '🎧', '🔰'}
 def role_pretty(base):
     base = re.sub('[-_]+', ' ', base).strip()
     return base.title() if base.islower() or base.isupper() else base
-ROLE_PREFIX = 'Frontline | '
+ROLE_PREFIX = 'DemoWare | '
 
 def role_plan(guild, colors, hoist):
     top = guild.me.top_role.position
@@ -3689,7 +3688,7 @@ def role_plan(guild, colors, hoist):
         if r.is_default() or r.managed or r.position >= top or r.name.lower().startswith('blacklisted') or (r.id == data.get('blacklist_role')):
             continue
         base = re.sub('^[^\\w]+', '', r.name)
-        base = re.sub('^frontline\\s*[|│┃・:»\\-]*\\s*', '', base, flags=re.I).strip(' -_|·')
+        base = re.sub('^(?:frontline|demoware|tovzware)\\s*[|│┃・:»\\-]*\\s*', '', base, flags=re.I).strip(' -_|·')
         if not base:
             continue
         kind = fix_match(base, ROLE_EMOJI, '')
@@ -3750,7 +3749,7 @@ class FixRolesConfirm(discord.ui.View):
         await interaction.response.edit_message(content='Cancelled. Nothing was changed.', embed=None, view=None)
         self.stop()
 
-@bot.tree.command(name='fixroles', description='Rename every role to "Frontline | Role Name" (admin)')
+@bot.tree.command(name='fixroles', description='Rename every role to "DemoWare | Role Name" (admin)')
 @app_commands.describe(colors='Give colors to roles that have none', hoist_staff='Show staff roles as their own group in the member list', undo='Restore the roles from before the last /fixroles instead')
 @app_commands.checks.has_permissions(administrator=True)
 async def fixroles(interaction: discord.Interaction, colors: bool=False, hoist_staff: bool=False, undo: bool=False):
@@ -3761,7 +3760,7 @@ async def fixroles(interaction: discord.Interaction, colors: bool=False, hoist_s
         return await interaction.response.send_message('I need the **Manage Roles** permission first.', ephemeral=True)
     plan = role_plan(g, colors, hoist_staff)
     if not plan:
-        return await interaction.response.send_message('✨ Nothing to change. Every role I can edit is already named Frontline | ...  (I skip roles above mine and bot-managed roles.)', ephemeral=True)
+        return await interaction.response.send_message('✨ Nothing to change. Every role I can edit is already named DemoWare | ...  (I skip roles above mine and bot-managed roles.)', ephemeral=True)
     lines = [f'{old}  →  {new}' + ('  (+color)' if color is not None else '') + ('  (+group)' if hoisted else '') for _, old, new, color, hoisted in plan]
     shown = '\n'.join(lines[:25]) + (f'\n… and {len(lines) - 25} more' if len(lines) > 25 else '')
     e = Embed(title='✨ Role rename preview', description=f'```{shown[:3800]}```', color=discord.Color.blurple())
@@ -4386,13 +4385,14 @@ class TicketTools(commands.Cog):
     async def before_sweep(self):
         await self.bot.wait_until_ready()
 BACKUP_CHANNEL_ID = int(os.getenv('BACKUP_CHANNEL_ID', '0')) or LOG_CHANNEL_ID
-BACKUP_NAME = 'frontline-data-backup.json'
+BACKUP_NAME = 'demoware-data-backup.json'
+OLD_BACKUP_NAMES = ('frontline-data-backup.json',)
 
 async def find_backup_message(ch):
     me = bot.user.id
 
     def ok(m):
-        return m.author.id == me and any((a.filename == BACKUP_NAME for a in m.attachments))
+        return m.author.id == me and any((a.filename in (BACKUP_NAME, *OLD_BACKUP_NAMES) for a in m.attachments))
     try:
         it = ch.pins()
         pins = [m async for m in it] if hasattr(it, '__aiter__') else await it
@@ -4414,7 +4414,7 @@ async def restore_from_backup():
     msg = await find_backup_message(ch)
     if msg is None:
         return False
-    att = next((a for a in msg.attachments if a.filename == BACKUP_NAME))
+    att = next((a for a in msg.attachments if a.filename in (BACKUP_NAME, *OLD_BACKUP_NAMES)))
     restored = json.loads((await att.read()).decode('utf-8'))
     if not isinstance(restored, dict):
         raise ValueError('backup is not a settings file')
@@ -4689,11 +4689,11 @@ MANAGER_ROLE_NAME = 'staff manager'
 
 def role_base(name):
     name = re.sub('^[^\\w]+', '', name)
-    return re.sub('^frontline\\s*[|│┃・:»\\-]*\\s*', '', name, flags=re.I).strip().lower()
+    return re.sub('^(?:frontline|demoware|tovzware)\\s*[|│┃・:»\\-]*\\s*', '', name, flags=re.I).strip().lower()
 
 def find_manager_role(guild):
-    """The 'Frontline | Staff Manager' role (also matches 'Staff Manager')."""
-    exact = discord.utils.get(guild.roles, name='Frontline | Staff Manager')
+    """The 'DemoWare | Staff Manager' role (also matches 'Staff Manager')."""
+    exact = discord.utils.get(guild.roles, name='DemoWare | Staff Manager')
     if exact is not None:
         return exact
     return next((r for r in guild.roles if role_base(r.name) == MANAGER_ROLE_NAME), None)
@@ -5003,14 +5003,14 @@ async def staffrole_cmd(interaction: discord.Interaction, role: Optional[discord
     e.set_footer(text='Every server has its own settings.')
     await interaction.followup.send(embed=e, allowed_mentions=discord.AllowedMentions.none())
 KEY_SECRET = 'FrontlineCheats2026KeyAuth-v1'
-KEY_PRODUCT = 'Frontline Cheats X DemoWare'
+KEY_PRODUCT = 'DemoWare'
 KEY_FOOTER = f'{BUSINESS_NAME} • {INVITE_FOOTER}'
 KEY_COLOR = 6087167
 KEY_ROLE_NAMES = {'owner', 'admin', 'staff', 'key manager'}
 KEY_EPOCH = date(2026, 1, 1)
 KEY_LIFETIME = 'ZZZZ'
 HWID_RE = re.compile('^[0-9A-F]{32}$')
-HWID_RESET_NOTE = 'HWID cleared. User must delete flc_binds.json next to Frontline Cheats.exe if it exists, then re-auth.'
+HWID_RESET_NOTE = 'HWID cleared. User must delete flc_binds.json next to the launcher .exe if it exists, then re-auth.'
 
 def key_checksum(body12):
     n = 0
