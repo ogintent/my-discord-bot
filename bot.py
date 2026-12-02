@@ -3344,6 +3344,19 @@ def find_product(text):
             return (n, p)
     hits = [(n, p) for n, p in items if text in n.lower()]
     return hits[0] if len(hits) == 1 else None
+DMKEY_EXTRA = ['Skript X Full', 'Skript X AI & Skript X', 'Skript X AI', 'Skript X']
+
+def dmkey_find(text):
+    text = text.strip().lower()
+    for n in DMKEY_EXTRA:
+        if n.lower() == text:
+            return (n, None)
+    return find_product(text)
+
+async def dmkey_autocomplete(interaction: discord.Interaction, current: str):
+    cur = current.lower()
+    names = DMKEY_EXTRA + [n for n, p in all_products()]
+    return [app_commands.Choice(name=n[:100], value=n[:100]) for n in names if cur in n.lower()][:25]
 
 async def product_autocomplete(interaction: discord.Interaction, current: str):
     cur = current.lower()
@@ -3568,7 +3581,7 @@ def fix_kind(ch):
         return 'news' if ch.is_news() else 'text'
     return None
 
-def fix_new_name(ch, sep):
+def fix_new_name(ch, sep, emojis=True):
     kind = fix_kind(ch)
     if kind is None:
         return None
@@ -3578,8 +3591,16 @@ def fix_new_name(ch, sep):
     base = ch.name[len(run):].strip(' -_|·✦「」') if run else ch.name
     if not base:
         return None
-    emoji = keep or fix_match(base, FIX_VOICE if kind in ('voice', 'stage') else FIX_EMOJI, FIX_DEFAULT[kind])
+    emoji = keep or fix_match(base, FIX_VOICE if kind in ('voice', 'stage') else FIX_EMOJI, FIX_DEFAULT[kind]) if emojis else ''
     bracket = sep == '「」'
+    if not emojis:
+        pretty = re.sub('[-_]+', ' ', base)
+        if kind == 'category':
+            return (f'「✦ {pretty.upper()} ✦」' if bracket else pretty.upper())[:100]
+        name = pretty.title() if kind in ('voice', 'stage') else re.sub('[\\s_]+', '-', base.lower()).strip('-')
+        if bracket:
+            return f'「{name}」'[:100]
+        return (name if sep == '-' else f'{sep}{name}')[:100]
     if kind == 'category':
         if bracket:
             return f"「✦ {emoji} {re.sub('[-_]+', ' ', base).upper()} ✦」"[:100]
@@ -3591,7 +3612,7 @@ def fix_new_name(ch, sep):
         return f"{emoji}{sep}{re.sub('[-_]+', ' ', base).title()}"[:100]
     return f"{emoji}{sep}{re.sub('[\\s_]+', '-', base.lower()).strip('-')}"[:100]
 
-def fix_plan(guild, sep, reorder):
+def fix_plan(guild, sep, reorder, emojis=True):
     skip_cat = guild.get_channel(CATEGORY_ID) if CATEGORY_ID else None
     plan = []
     for ch in guild.channels:
@@ -3599,7 +3620,7 @@ def fix_plan(guild, sep, reorder):
             continue
         if skip_cat is not None and getattr(ch, 'category_id', None) == skip_cat.id:
             continue
-        new = fix_new_name(ch, sep)
+        new = fix_new_name(ch, sep, emojis)
         if new and new != ch.name:
             plan.append((ch.id, ch.name, new))
     order = []
@@ -3663,16 +3684,16 @@ class FixConfirm(discord.ui.View):
         self.stop()
 
 @bot.tree.command(name='fixchannels', description='Tidy channel names with emojis and a clean style (admin)')
-@app_commands.describe(style='How names look', reorder_categories='Also put categories in a standard order (info, community, shop, support...)', undo='Restore the names from before the last /fixchannels instead')
+@app_commands.describe(style='How names look', reorder_categories='Also put categories in a standard order (info, community, shop, support...)', undo='Restore the names from before the last /fixchannels instead', emojis='False = no emojis at all: strips the ones on your channels and adds none')
 @app_commands.choices(style=[app_commands.Choice(name='💬・general (dot)', value='dot'), app_commands.Choice(name='💬┃general (bar)', value='bar'), app_commands.Choice(name='💬»general (arrow)', value='arrow'), app_commands.Choice(name='💬-general (dash)', value='dash'), app_commands.Choice(name='「💬」general (bracket)', value='bracket')])
 @app_commands.checks.has_permissions(administrator=True)
-async def fixchannels(interaction: discord.Interaction, style: Optional[app_commands.Choice[str]]=None, reorder_categories: bool=False, undo: bool=False):
+async def fixchannels(interaction: discord.Interaction, style: Optional[app_commands.Choice[str]]=None, reorder_categories: bool=False, undo: bool=False, emojis: bool=True):
     if undo:
         return await fixchannels_undo(interaction)
     g = interaction.guild
     if not g.me.guild_permissions.manage_channels:
         return await interaction.response.send_message('I need the **Manage Channels** permission first.', ephemeral=True)
-    plan, order = fix_plan(g, FIX_STYLES[style.value if style else 'dot'], reorder_categories)
+    plan, order = fix_plan(g, FIX_STYLES[style.value if style else 'dot'], reorder_categories, emojis)
     if not plan and (not order):
         return await interaction.response.send_message('✨ Your channels already look clean. Nothing to change.', ephemeral=True)
     lines = [f'{old}  →  {new}' for _, old, new in plan]
@@ -3681,7 +3702,7 @@ async def fixchannels(interaction: discord.Interaction, style: Optional[app_comm
         shown += f'\n… and {len(lines) - 25} more'
     e = Embed(title='✨ Channel makeover preview', description=f'```{shown[:3800]}```', color=discord.Color.blurple())
     e.add_field(name='Changes', value=f'**{len(plan)}** channels renamed' + (f'\n**{len(order)}** categories moved' if order else ''), inline=False)
-    e.set_footer(text='I never delete channels, and ticket channels are skipped. Existing emojis are kept. /fixchannels with undo: True restores everything.')
+    e.set_footer(text='I never delete channels, and ticket channels are skipped. ' + ('No emojis are added or kept.' if not emojis else 'Existing emojis are kept.') + ' /fixchannels with undo: True restores everything.')
     await interaction.response.send_message(embed=e, view=FixConfirm(interaction.user.id, plan, order), ephemeral=True)
 
 async def fixchannels_undo(interaction: discord.Interaction):
@@ -4739,10 +4760,10 @@ class KeyModal(discord.ui.Modal, title='Send a key'):
 
 @bot.tree.command(name='dmkey', description='DM a customer their product key (staff)')
 @app_commands.describe(user='The customer', product='Which product they bought')
-@app_commands.autocomplete(product=product_autocomplete)
+@app_commands.autocomplete(product=dmkey_autocomplete)
 @staff_only()
 async def dmkey(interaction: discord.Interaction, user: discord.Member, product: str):
-    hit = find_product(product)
+    hit = dmkey_find(product)
     if hit is None:
         return await interaction.response.send_message("I couldn't find that product. Pick one from the list that appears as you type.", ephemeral=True)
     if user.bot:
