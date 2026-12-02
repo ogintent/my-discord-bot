@@ -154,6 +154,7 @@ class MyBot(commands.Bot):
         await self.add_cog(TicketTools(self))
         await self.add_cog(DataBackup(self))
         await self.add_cog(ActivityCheck(self))
+        await self.add_cog(PingGuard(self))
         await self.add_cog(KeyAuthServer(self))
         apply_visibility(self.tree)
         self.synced_once = False
@@ -189,7 +190,12 @@ class MyBot(commands.Bot):
         except discord.HTTPException as ex:
             print(f'[sync] clearing global commands: {ex}')
         print(f'Synced {total} commands to {len(self.guilds)} server(s)')
-bot = MyBot(command_prefix='!', intents=intents)
+DEFAULT_PREFIX = os.getenv('COMMAND_PREFIX', '!')
+
+def get_prefix(bot_, message):
+    p = gcfg(message.guild).get('prefix') if message.guild is not None else None
+    return p or DEFAULT_PREFIX
+bot = MyBot(command_prefix=get_prefix, intents=intents)
 
 @bot.event
 async def on_ready():
@@ -724,17 +730,19 @@ async def kick(interaction: discord.Interaction, member: discord.Member, reason:
     await interaction.response.send_message(f'👢 Kicked **{member}** — {reason}')
     await mod_log(interaction.guild, '👢 Member kicked', interaction.user, member, reason)
 
-@bot.tree.command(name='ban', description='Ban a member')
+@bot.tree.command(name='ban', description='Ban a member, or use user_id for someone not in the server')
 @app_commands.checks.has_permissions(ban_members=True)
-async def ban(interaction: discord.Interaction, member: discord.Member, reason: str='No reason given', days: app_commands.Range[int, 0, 7]=0):
+async def ban(interaction: discord.Interaction, member: Optional[discord.Member]=None, reason: str='No reason given', days: app_commands.Range[int, 0, 7]=0, user_id: Optional[str]=None):
+    if member is None:
+        if not user_id:
+            return await interaction.response.send_message('Pick a `member`, or give a `user_id` to ban someone who is not in the server.', ephemeral=True)
+        return await idban(interaction, user_id, reason)
     if not await check_target(interaction, member):
         return
     await member.ban(reason=f'{interaction.user}: {reason}', delete_message_seconds=days * 86400)
     await interaction.response.send_message(f'🔨 Banned **{member}** — {reason}' + (f' (deleted {days} day(s) of messages)' if days else ''))
     await mod_log(interaction.guild, '🔨 Member banned', interaction.user, member, reason, discord.Color.red())
 
-@bot.tree.command(name='idban', description="Ban a user by ID, even if they're not in the server")
-@app_commands.checks.has_permissions(ban_members=True)
 async def idban(interaction: discord.Interaction, user_id: str, reason: str='No reason given'):
     try:
         uid = int(user_id)
@@ -923,6 +931,7 @@ async def help_cmd(interaction: discord.Interaction):
     e.add_field(name='💼 Shop Admin', value='/status (everyone) · /setstatus · /statusboard · /staffrole · /dmkey · /sentkeys (owner) · /keygen · /activekeys · /hwidreset · /bindkey · /revoke · /keycheck · /blacklist · /backup · /restore · /savedata (staff)', inline=False)
     e.add_field(name='⚙️ Server Tools', value='/scamguard · /mediapanel · /staffactivitycheck · /stafftos · /partnership · /fixchannels · /fixroles · /welcome · /announce · /sticky · /suggestchannel · /staffstats (staff)', inline=False)
     e.add_field(name='💬 Info & Fun', value='/ping · /tos · /serverinfo · /userinfo · /avatar · /poll · /8ball · /coinflip · /roll', inline=False)
+    e.add_field(name='⌨️ Prefix commands', value=f'Every command also works with a prefix, e.g. `{get_prefix(bot, interaction)}payments`. Admins can change it with `{get_prefix(bot, interaction)}prefix ?`', inline=False)
     await interaction.response.send_message(embed=e)
 
 @bot.tree.command(name='ping', description="Check the bot's latency")
@@ -3531,7 +3540,7 @@ async def partnership(interaction: discord.Interaction, channel: Optional[discor
     except discord.HTTPException:
         return await interaction.response.send_message(f"I couldn't post in {ch.mention}.", ephemeral=True)
     await interaction.response.send_message(f'✅ Partnership ad posted in {ch.mention}.', ephemeral=True)
-FIX_STYLES = {'dot': '・', 'bar': '┃', 'arrow': '»', 'dash': '-'}
+FIX_STYLES = {'dot': '・', 'bar': '┃', 'arrow': '»', 'dash': '-', 'bracket': '「」'}
 FIX_EMOJI = [(('rules', 'guidelines'), '📜'), (('welcome', 'start-here', 'arrivals'), '👋'), (('announcement', 'announce', 'news', 'update', 'changelog'), '📢'), (('verify', 'verification'), '✅'), (('log', 'logs', 'transcript', 'audit'), '📋'), (('ticket', 'support', 'help', 'contact'), '🎫'), (('vouch', 'review', 'feedback', 'testimonial'), '⭐'), (('giveaway', 'drop'), '🎉'), (('product', 'shop', 'store', 'pricing', 'price', 'purchase', 'buy'), '🛒'), (('restock', 'stock'), '📦'), (('status', 'uptime'), '🟢'), (('media', 'clips', 'showcase', 'content', 'creator'), '🎥'), (('suggest',), '💡'), (('faq', 'questions'), '❓'), (('partner',), '🤝'), (('booster', 'boost'), '💎'), (('staff', 'mod', 'admin', 'team'), '🛡️'), (('bot', 'command', 'cmd'), '🤖'), (('meme', 'funny'), '😂'), (('gaming', 'game', 'fortnite', 'valorant', 'r6', 'fivem'), '🎮'), (('music',), '🎵'), (('selfie', 'pics', 'photo', 'image'), '📷'), (('intro',), '🙋'), (('role', 'reaction'), '🏷️'), (('invite',), '🔗'), (('leaderboard',), '🏆'), (('poll',), '📊'), (('apply', 'application'), '📝'), (('payment', 'pay'), '💳'), (('refund',), '↩️'), (('tos', 'terms'), '📄'), (('referral', 'refer'), '🤝'), (('general', 'chat', 'lounge', 'talk', 'main', 'off-topic', 'offtopic'), '💬'), (('information', 'info', 'important'), '📌'), (('community', 'social'), '🌍'), (('voice', 'vc'), '🔊')]
 FIX_VOICE = [(('staff', 'mod', 'admin', 'team'), '🛡️'), (('music', 'chill', 'radio'), '🎵'), (('gaming', 'game', 'fortnite', 'valorant', 'r6', 'fivem'), '🎮'), (('support', 'help', 'ticket'), '🎧'), (('afk', 'sleep'), '😴')]
 FIX_PRIORITY = [(('information', 'info', 'welcome', 'start', 'important', 'rules', 'announce'), 0), (('community', 'general', 'chat', 'social', 'lounge', 'main'), 1), (('shop', 'store', 'product', 'sales', 'purchase', 'customer', 'order'), 2), (('support', 'help', 'ticket'), 3), (('media', 'content', 'creator', 'showcase'), 4), (('voice', 'vc'), 6), (('staff', 'admin', 'mod', 'team'), 8), (('log', 'archive', 'transcript'), 9)]
@@ -3565,13 +3574,19 @@ def fix_new_name(ch, sep):
         return None
     lead = re.match('^[^\\w]+', ch.name)
     run = lead.group(0) if lead else ''
-    keep = ''.join((c for c in run if ord(c) > 127 and c not in '・┃│»—•–'))
-    base = ch.name[len(run):].strip(' -_|·') if run else ch.name
+    keep = ''.join((c for c in run if ord(c) > 127 and c not in '・┃│»—•–「」『』｢｣✦'))
+    base = ch.name[len(run):].strip(' -_|·✦「」') if run else ch.name
     if not base:
         return None
     emoji = keep or fix_match(base, FIX_VOICE if kind in ('voice', 'stage') else FIX_EMOJI, FIX_DEFAULT[kind])
+    bracket = sep == '「」'
     if kind == 'category':
+        if bracket:
+            return f"「✦ {emoji} {re.sub('[-_]+', ' ', base).upper()} ✦」"[:100]
         return f"{emoji} {re.sub('[-_]+', ' ', base).upper()}"[:100]
+    if bracket:
+        sep = '」'
+        emoji = '「' + emoji
     if kind in ('voice', 'stage'):
         return f"{emoji}{sep}{re.sub('[-_]+', ' ', base).title()}"[:100]
     return f"{emoji}{sep}{re.sub('[\\s_]+', '-', base.lower()).strip('-')}"[:100]
@@ -3649,7 +3664,7 @@ class FixConfirm(discord.ui.View):
 
 @bot.tree.command(name='fixchannels', description='Tidy channel names with emojis and a clean style (admin)')
 @app_commands.describe(style='How names look', reorder_categories='Also put categories in a standard order (info, community, shop, support...)', undo='Restore the names from before the last /fixchannels instead')
-@app_commands.choices(style=[app_commands.Choice(name='💬・general (dot)', value='dot'), app_commands.Choice(name='💬┃general (bar)', value='bar'), app_commands.Choice(name='💬»general (arrow)', value='arrow'), app_commands.Choice(name='💬-general (dash)', value='dash')])
+@app_commands.choices(style=[app_commands.Choice(name='💬・general (dot)', value='dot'), app_commands.Choice(name='💬┃general (bar)', value='bar'), app_commands.Choice(name='💬»general (arrow)', value='arrow'), app_commands.Choice(name='💬-general (dash)', value='dash'), app_commands.Choice(name='「💬」general (bracket)', value='bracket')])
 @app_commands.checks.has_permissions(administrator=True)
 async def fixchannels(interaction: discord.Interaction, style: Optional[app_commands.Choice[str]]=None, reorder_categories: bool=False, undo: bool=False):
     if undo:
@@ -4058,6 +4073,143 @@ async def statusboard(interaction: discord.Interaction, channel: discord.TextCha
     save_data()
     await interaction.response.send_message(f'✅ Status board posted in {channel.mention}. Use `/setstatus` to update it.', ephemeral=True)
 BL_MODES = {'alert': 'Alert staff only', 'kick': 'Kick them', 'ban': 'Ban them'}
+
+class PingGuard(commands.GroupCog, name='protectping'):
+    """Members with a restricted role can't @ping protected members or roles."""
+
+    def __init__(self, bot):
+        super().__init__()
+        self.bot = bot
+        self.strikes = defaultdict(deque)
+
+    def cfg(self):
+        c = self.bot.data.setdefault('pingguard', {})
+        for k, v in (('enabled', True), ('users', []), ('roles', []), ('restricted', [])):
+            c.setdefault(k, v)
+        return c
+
+    def check_message(self, message):
+        """Returns the list of protected targets (display names) the author is not allowed to ping, or []."""
+        c = self.cfg()
+        if not c['enabled'] or (not c['users'] and (not c['roles'])):
+            return []
+        m = message.author
+        if message.guild is None or m.bot or (not isinstance(m, discord.Member)):
+            return []
+        if is_staff(m) or m.guild_permissions.administrator or m.id in c['users']:
+            return []
+        if c['restricted'] and (not any((r.id in c['restricted'] for r in m.roles))):
+            return []
+        hits = []
+        for uid in set(message.raw_mentions):
+            if uid in c['users']:
+                u = message.guild.get_member(uid)
+                hits.append(u.display_name if u else 'a protected member')
+        mine = {r.id for r in m.roles}
+        for rid in set(message.raw_role_mentions):
+            if rid in c['roles'] and rid not in mine:
+                r = message.guild.get_role(rid)
+                hits.append(f'@{r.name}' if r else 'a protected role')
+        return hits
+
+    async def enforce(self, message):
+        hits = self.check_message(message)
+        if not hits:
+            return
+        m = message.author
+        try:
+            await message.delete()
+        except discord.HTTPException:
+            return
+        q = self.strikes[m.id]
+        now = time.time()
+        while q and now - q[0] > 600:
+            q.popleft()
+        q.append(now)
+        text = f"🔕 {m.mention}, you can't ping **{', '.join(hits)}**."
+        if len(q) >= 3:
+            q.clear()
+            try:
+                await m.timeout(timedelta(minutes=10), reason='Repeatedly pinging protected members')
+                text += ' You have been timed out for **10 minutes**.'
+            except discord.HTTPException:
+                pass
+            await mod_log(message.guild, '🔕 Timed out for pinging protected members', self.bot.user, m, ', '.join(hits), discord.Color.red())
+        try:
+            await message.channel.send(text, delete_after=8, allowed_mentions=discord.AllowedMentions(users=[m]))
+        except discord.HTTPException:
+            pass
+
+    @commands.Cog.listener()
+    async def on_message(self, message):
+        await self.enforce(message)
+
+    @commands.Cog.listener()
+    async def on_message_edit(self, before, after):
+        if before.content != after.content:
+            await self.enforce(after)
+
+    @app_commands.command(name='add', description='Protect a member or role from being pinged')
+    @app_commands.describe(member='A member nobody (without staff) should ping', role='A role nobody (without staff) should ping')
+    @admin_only()
+    async def add(self, interaction: discord.Interaction, member: Optional[discord.Member]=None, role: Optional[discord.Role]=None):
+        if member is None and role is None:
+            return await interaction.response.send_message('Pick a `member` or a `role`.', ephemeral=True)
+        c = self.cfg()
+        done = []
+        if member and member.id not in c['users']:
+            c['users'].append(member.id)
+        if member:
+            done.append(member.mention)
+        if role and role.id not in c['roles']:
+            c['roles'].append(role.id)
+        if role:
+            done.append(role.mention)
+        self.bot.save_data()
+        await interaction.response.send_message(f"🔕 Now protected from pings: {', '.join(done)}", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @app_commands.command(name='remove', description='Stop protecting a member or role')
+    @admin_only()
+    async def remove(self, interaction: discord.Interaction, member: Optional[discord.Member]=None, role: Optional[discord.Role]=None):
+        c = self.cfg()
+        if member and member.id in c['users']:
+            c['users'].remove(member.id)
+        if role and role.id in c['roles']:
+            c['roles'].remove(role.id)
+        self.bot.save_data()
+        await interaction.response.send_message('✅ Removed.', ephemeral=True)
+
+    @app_commands.command(name='restrict', description="Set which role can't ping protected members (for example your Member role)")
+    @app_commands.describe(role='The role that is blocked from pinging', remove='Remove this role from the blocked list instead')
+    @admin_only()
+    async def restrict(self, interaction: discord.Interaction, role: discord.Role, remove: bool=False):
+        c = self.cfg()
+        if remove:
+            if role.id in c['restricted']:
+                c['restricted'].remove(role.id)
+        elif role.id not in c['restricted']:
+            c['restricted'].append(role.id)
+        self.bot.save_data()
+        await interaction.response.send_message(f"{('✅ No longer blocked' if remove else '🚫 Blocked from pinging protected members')}: {role.mention}", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @app_commands.command(name='toggle', description='Turn ping protection on or off')
+    @admin_only()
+    async def toggle(self, interaction: discord.Interaction, enabled: bool):
+        self.cfg()['enabled'] = enabled
+        self.bot.save_data()
+        await interaction.response.send_message(f"Ping protection is now **{('ON' if enabled else 'OFF')}**.", ephemeral=True)
+
+    @app_commands.command(name='status', description='Show who is protected and who is blocked from pinging')
+    @admin_only()
+    async def status(self, interaction: discord.Interaction):
+        c = self.cfg()
+        e = Embed(title='🔕 Ping protection', color=discord.Color.green() if c['enabled'] else discord.Color.red())
+        e.add_field(name='Status', value='ON' if c['enabled'] else 'OFF', inline=True)
+        e.add_field(name='Protected members', value=' '.join((f'<@{i}>' for i in c['users'])) or 'Nobody', inline=False)
+        e.add_field(name='Protected roles', value=' '.join((f'<@&{i}>' for i in c['roles'])) or 'None', inline=False)
+        e.add_field(name='Blocked from pinging', value=' '.join((f'<@&{i}>' for i in c['restricted'])) or 'Everyone except staff (use /protectping restrict to limit it to a role)', inline=False)
+        e.set_footer(text='Staff and admins are never blocked. Replies are fine, only @mentions typed in the message count. 3 tries in 10 minutes = 10 minute timeout.')
+        await interaction.response.send_message(embed=e, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
 class Blacklist(commands.GroupCog, name='blacklist'):
 
@@ -5372,4 +5524,225 @@ for _d in (0, 1, 30, 365, 3650):
         _k, _e = make_key(_d)
         assert validate_key(_k)[0], _k
 assert not validate_key('AAAA-BBBB-CCCC-DDDD')[0]
+import inspect
+PREFIX_BLOCK = {'activekeys', 'sentkeys', 'keycheck', 'dmkey', 'hwidreset', 'bindkey', 'revoke', 'keygen', 'backup', 'restore', 'savedata'}
+
+class PrefixUnsupported(Exception):
+    pass
+
+class PrefixResponse:
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.done = False
+        self.last = None
+
+    def is_done(self):
+        return self.done
+
+    async def send_message(self, content=None, **kw):
+        eph = kw.pop('ephemeral', False)
+        args = {k: v for k, v in kw.items() if k in ('embed', 'embeds', 'view', 'file', 'files', 'allowed_mentions', 'delete_after', 'tts') and v is not None and (v is not discord.utils.MISSING)}
+        if eph and 'delete_after' not in args:
+            args['delete_after'] = 20
+        self.done = True
+        self.last = await self.ctx.send(content, **args)
+        if eph:
+            try:
+                await self.ctx.message.delete()
+            except discord.HTTPException:
+                pass
+        return self.last
+
+    async def defer(self, **kw):
+        self.done = True
+
+    async def send_modal(self, *a, **k):
+        raise PrefixUnsupported()
+
+    async def edit_message(self, *a, **k):
+        raise PrefixUnsupported()
+
+class PrefixFollowup:
+
+    def __init__(self, resp):
+        self.resp = resp
+
+    async def send(self, content=None, **kw):
+        return await self.resp.send_message(content, **kw)
+
+class PrefixInteraction:
+    """Stands in for a slash-command interaction so the same command code can answer a !command."""
+
+    def __init__(self, ctx, command):
+        self.ctx, self.client, self.command = (ctx, ctx.bot, command)
+        self.user, self.guild, self.channel, self.message = (ctx.author, ctx.guild, ctx.channel, ctx.message)
+        self.guild_id, self.channel_id, self.id = (ctx.guild.id, ctx.channel.id, ctx.message.id)
+        self.created_at = ctx.message.created_at
+        self.permissions = ctx.channel.permissions_for(ctx.author)
+        self.app_permissions = ctx.channel.permissions_for(ctx.guild.me)
+        self.response = PrefixResponse(ctx)
+        self.followup = PrefixFollowup(self.response)
+        self.namespace = None
+        self.data = {}
+        self.locale = discord.Locale.american_english
+        self.guild_locale = discord.Locale.american_english
+
+    def is_expired(self):
+        return False
+
+    async def original_response(self):
+        return self.response.last
+
+    async def edit_original_response(self, **kw):
+        kw.pop('attachments', None)
+        return await self.response.last.edit(**kw)
+
+    async def delete_original_response(self):
+        if self.response.last is not None:
+            await self.response.last.delete()
+
+    def __getattr__(self, name):
+        raise PrefixUnsupported(name)
+
+def prefix_tokens(text):
+    return [(m.group(1) if m.group(1) is not None else m.group(2), m.start()) for m in re.finditer('"([^"]*)"|(\\S+)', text)]
+
+def prefix_usage(prefix, path, cmd):
+    parts = [f'{prefix}{path}']
+    for p in cmd.parameters:
+        parts.append(f'<{p.display_name}>' if p.required else f'[{p.display_name}]')
+    return ' '.join(parts)
+
+async def prefix_convert(ctx, p, token):
+    t = p.type
+    T = discord.AppCommandOptionType
+    if p.choices:
+        for c in p.choices:
+            if token.lower() in (str(c.name).lower(), str(c.value).lower()):
+                return c
+        raise ValueError('one of: ' + ', '.join((str(c.value) for c in p.choices)))
+    if t is T.integer:
+        try:
+            v = int(token)
+        except ValueError:
+            raise ValueError('a whole number')
+        if p.min_value is not None and v < p.min_value or (p.max_value is not None and v > p.max_value):
+            raise ValueError(f'a number from {p.min_value} to {p.max_value}')
+        return v
+    if t is T.number:
+        try:
+            return float(token)
+        except ValueError:
+            raise ValueError('a number')
+    if t is T.boolean:
+        low = token.lower()
+        if low in ('yes', 'true', 'on', 'y', '1', 'enable', 'enabled'):
+            return True
+        if low in ('no', 'false', 'off', 'n', '0', 'disable', 'disabled'):
+            return False
+        raise ValueError('yes or no')
+    if t is T.user:
+        try:
+            return await commands.MemberConverter().convert(ctx, token)
+        except commands.BadArgument:
+            return await commands.UserConverter().convert(ctx, token)
+    if t is T.channel:
+        return await commands.GuildChannelConverter().convert(ctx, token)
+    if t is T.role:
+        return await commands.RoleConverter().convert(ctx, token)
+    if t is T.mentionable:
+        try:
+            return await commands.MemberConverter().convert(ctx, token)
+        except commands.BadArgument:
+            return await commands.RoleConverter().convert(ctx, token)
+    return token
+
+async def run_prefix_command(ctx):
+    prefix = ctx.prefix
+    body = ctx.message.content[len(prefix):].strip()
+    toks = prefix_tokens(body)
+    if not toks:
+        return
+    top = bot.tree.get_command(toks[0][0].lower())
+    if top is None or top.name in PREFIX_BLOCK:
+        return
+    cmd, path, used = (top, top.name, 1)
+    while isinstance(cmd, app_commands.Group):
+        sub = cmd.get_command(toks[used][0].lower()) if len(toks) > used else None
+        if sub is None:
+            names = ', '.join((c.name for c in cmd.commands))
+            return await ctx.reply(f'Pick one: `{prefix}{path} <{names}>`', mention_author=False)
+        cmd, path, used = (sub, f'{path} {sub.name}', used + 1)
+    me = ctx.author
+    dp = top.default_permissions
+    if dp is not None and (not me.guild_permissions.administrator) and (not me.guild_permissions.is_superset(dp)):
+        return await ctx.reply("You don't have permission to use that command.", mention_author=False)
+    shim = PrefixInteraction(ctx, cmd)
+    try:
+        if not await cmd._check_can_run(shim):
+            return await ctx.reply("You can't use that command.", mention_author=False)
+    except app_commands.AppCommandError:
+        return await ctx.reply("You can't use that command.", mention_author=False)
+    except PrefixUnsupported:
+        return await ctx.reply(f'Use the slash command for that one: `/{path}`', mention_author=False)
+    sig = [n for n in inspect.signature(cmd.callback).parameters][2 if cmd.binding is not None else 1:]
+    rest_toks = toks[used:]
+    kwargs, i = ({}, 0)
+    for n, p in zip(sig, cmd.parameters):
+        ann = str(inspect.signature(cmd.callback).parameters[n].annotation)
+        if i >= len(rest_toks):
+            if p.required:
+                return await ctx.reply(f'Usage: `{prefix_usage(prefix, path, cmd)}`', mention_author=False)
+            continue
+        is_last = p.name == cmd.parameters[-1].name
+        if is_last and p.type is discord.AppCommandOptionType.string and (not p.choices):
+            raw = body[rest_toks[i][1]:].strip()
+            token = raw[1:-1] if len(raw) > 1 and raw[0] == raw[-1] == '"' else raw
+        else:
+            token = rest_toks[i][0]
+        i += 1
+        try:
+            val = await prefix_convert(ctx, p, token)
+        except (ValueError, commands.BadArgument) as ex:
+            return await ctx.reply(f'`{p.display_name}` should be {ex}. Usage: `{prefix_usage(prefix, path, cmd)}`', mention_author=False)
+        if isinstance(val, app_commands.Choice) and 'Choice' not in ann:
+            val = val.value
+        kwargs[n] = val
+    try:
+        args = [cmd.binding, shim] if cmd.binding is not None else [shim]
+        async with ctx.channel.typing():
+            await cmd.callback(*args, **kwargs)
+    except PrefixUnsupported:
+        await ctx.reply(f'That one needs the slash version: `/{path}`', mention_author=False)
+    except app_commands.AppCommandError:
+        await ctx.reply("You can't use that command.", mention_author=False)
+    except discord.HTTPException as ex:
+        await ctx.reply(f'Discord refused that: {ex.text}', mention_author=False)
+    except Exception as ex:
+        print(f'[prefix] {path}: {ex!r}')
+        await ctx.reply('Something went wrong running that command.', mention_author=False)
+
+@bot.event
+async def on_command_error(ctx, error):
+    if isinstance(error, commands.CommandNotFound) and ctx.guild is not None:
+        return await run_prefix_command(ctx)
+    if isinstance(error, (commands.CheckFailure, commands.MissingRequiredArgument, commands.BadArgument)):
+        return
+    print(f'[prefix] {error!r}')
+
+@bot.command(name='prefix')
+async def prefix_cmd(ctx, new: Optional[str]=None):
+    if ctx.guild is None:
+        return
+    cur = ctx.prefix
+    if new is None:
+        return await ctx.reply(f'My prefix here is `{cur}` (for example `{cur}payments`). Admins can change it: `{cur}prefix ?`', mention_author=False)
+    if not ctx.author.guild_permissions.administrator:
+        return await ctx.reply('Only admins can change the prefix.', mention_author=False)
+    if not 1 <= len(new) <= 3 or new[0].isalnum() or any((c.isspace() or c in '"@#' for c in new)):
+        return await ctx.reply('Pick 1 to 3 symbols like `!`, `?`, `.`, `$` or `>`.', mention_author=False)
+    gcfg(ctx.guild)['prefix'] = new
+    save_data()
+    await ctx.reply(f'✅ Prefix is now `{new}`. Try `{new}ping`.', mention_author=False)
 bot.run(os.getenv('DISCORD_TOKEN'))
