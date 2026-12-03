@@ -134,6 +134,8 @@ class MyBot(commands.Bot):
     async def setup_hook(self):
         self.add_view(OpenView())
         self.add_view(CloseView())
+        self.add_view(AppealDecisionView())
+        self.add_dynamic_items(AppealFill)
         self.data, self.save_data, self.is_staff, self.mod_log = (data, save_data, is_staff, mod_log)
         await self.add_cog(AntiSpam(self))
         await self.add_cog(AntiNuke(self))
@@ -412,8 +414,8 @@ async def vouchstats(interaction: discord.Interaction):
     e.add_field(name='⭐ Average rating', value=f'**{avg:.2f}** / 5', inline=True)
     e.add_field(name='💬 Leave yours', value='Use `/vouch` after your purchase.', inline=False)
     await interaction.response.send_message(embed=e)
-TICKET_TYPES = {'support': ('Support', '⚙️'), 'purchase': ('Purchase', '💰'), 'media': ('Media Application', '📷'), 'reseller': ('Reseller', '💳'), 'product': ('Product Support', '🛒'), 'general': ('General Support', '💬'), 'staffreport': ('Staff Report', '🚨'), 'other': ('Other', '❓')}
-DROPDOWN_OPTIONS = [('support', 'Support', '⚙️'), ('purchase', 'Purchase Now', '💰'), ('media', 'Media', '📷'), ('reseller', 'Resell', '💳'), ('website', 'Website', '🌐'), ('product', 'Product Support', '🛒'), ('general', 'General Support', '💬'), ('staffreport', 'Staff Report', '🚨'), ('other', 'Other', '❓')]
+TICKET_TYPES = {'support': ('Support', '⚙️'), 'purchase': ('Purchase', '💰'), 'media': ('Media Application', '📷'), 'reseller': ('Reseller', '💳'), 'product': ('Product Support', '🛒'), 'general': ('General Support', '💬'), 'staffreport': ('Staff Report', '🚨'), 'appeal': ('Blacklist Appeal', '⚖️'), 'other': ('Other', '❓')}
+DROPDOWN_OPTIONS = [('support', 'Support', '⚙️'), ('purchase', 'Purchase Now', '💰'), ('media', 'Media', '📷'), ('reseller', 'Resell', '💳'), ('website', 'Website', '🌐'), ('product', 'Product Support', '🛒'), ('general', 'General Support', '💬'), ('staffreport', 'Staff Report', '🚨'), ('appeal', 'Blacklist Appeal', '⚖️'), ('other', 'Other', '❓')]
 
 async def create_ticket(guild, user, kind):
     """Returns (channel, None) on success or (None, existing_channel)."""
@@ -425,9 +427,11 @@ async def create_ticket(guild, user, kind):
     overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False), user: discord.PermissionOverwrite(view_channel=True, send_messages=True, attach_files=True), staff: discord.PermissionOverwrite(view_channel=True, send_messages=True), guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_channels=True)}
     overwrites.pop(None, None)
     report = kind == 'staffreport'
+    appeal = kind == 'appeal'
+    restricted = report or appeal
     esc = guild.get_role(ESCALATE_ROLE_ID) if ESCALATE_ROLE_ID else None
-    mgr = find_manager_role(guild) if report else None
-    if report:
+    mgr = find_manager_role(guild) if restricted else None
+    if restricted:
         if staff is not None:
             overwrites[staff] = discord.PermissionOverwrite(view_channel=False)
         if esc is not None:
@@ -436,7 +440,9 @@ async def create_ticket(guild, user, kind):
             overwrites[mgr] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
     category = guild.get_channel(CATEGORY_ID) if CATEGORY_ID else None
     ch = await guild.create_text_channel(f'{kind}-{user.name}', overwrites=overwrites, category=category, topic=str(user.id))
-    if report:
+    if appeal:
+        desc = 'Check your **DMs**: I sent you an application to fill out. When you submit it, it is posted here and our high ranks will decide whether to remove your blacklist.\n\n🔒 Only management and admins can see this ticket.'
+    elif report:
         who = 'management' if esc is not None or mgr is not None else 'the server owner and admins'
         desc = f'Tell us **which staff member** you are reporting, **what happened**, and include any screenshots or evidence.\n\n🔒 Only {who} can see this ticket. Regular staff cannot.'
     else:
@@ -445,11 +451,19 @@ async def create_ticket(guild, user, kind):
     e.add_field(name='👤 Opened by', value=user.mention, inline=True)
     e.add_field(name='📂 Category', value=f'{emoji} {label}', inline=True)
     e.add_field(name='🕒 Opened', value=discord.utils.format_dt(discord.utils.utcnow(), 'R'), inline=True)
-    e.add_field(name='📝 What to include', value='• What you need help with\n• Product name (if it is about an order)\n• Screenshots or proof if you have them', inline=False)
+    if appeal:
+        e.add_field(name='📝 Tips', value='• Be honest and specific\n• Add proof if you have it\n• One application per ticket', inline=False)
+    else:
+        e.add_field(name='📝 What to include', value='• What you need help with\n• Product name (if it is about an order)\n• Screenshots or proof if you have them', inline=False)
     e.set_thumbnail(url=user.display_avatar.url)
     e.set_footer(text=f'{BUSINESS_NAME} Support • A staff member will be with you shortly')
-    ping = mgr or esc if report else staff
+    ping = mgr or esc if restricted else staff
     await ch.send(f"{user.mention} {(ping.mention if ping is not None else '')}", embed=e, view=CloseView(), allowed_mentions=discord.AllowedMentions(users=True, roles=[ping] if ping is not None else False))
+    if appeal:
+        if not await send_appeal_dm(guild, user, ch):
+            v = discord.ui.View(timeout=None)
+            v.add_item(AppealFill(guild.id, ch.id))
+            await ch.send(f"{user.mention} I couldn't DM you (your DMs are closed). Click the button here to fill out your application instead.", view=v, allowed_mentions=discord.AllowedMentions(users=True))
     return (ch, None)
 
 async def close_ticket(guild, channel, closer, reason=None):
@@ -505,8 +519,11 @@ async def close_cmd(interaction: discord.Interaction, reason: Optional[str]=None
 async def handle_open(interaction: discord.Interaction, kind: str):
     if not data['tickets_enabled']:
         return await interaction.response.send_message('Tickets are currently closed. Please try again later.', ephemeral=True)
-    if str(interaction.user.id) in data.get('blacklist', {}):
-        return await interaction.response.send_message('You are not able to open tickets in this server.', ephemeral=True)
+    blacklisted = str(interaction.user.id) in data.get('blacklist', {})
+    if blacklisted and kind != 'appeal':
+        return await interaction.response.send_message('You are blacklisted, so you can only open a **Blacklist Appeal** ticket. Pick that option in the menu.', ephemeral=True)
+    if kind == 'appeal' and (not blacklisted):
+        return await interaction.response.send_message("You aren't blacklisted, so there is nothing to appeal.", ephemeral=True)
     await interaction.response.defer(ephemeral=True)
     ch, existing = await create_ticket(interaction.guild, interaction.user, kind)
     if existing:
@@ -547,6 +564,8 @@ async def ticketpanel(interaction: discord.Interaction):
         e.set_image(url=data['image'])
     e.set_footer(text=f'{BUSINESS_NAME} Support • Select an option below to get started')
     await interaction.channel.send(embed=e, view=OpenView())
+    data['ticket_panel'] = interaction.channel.id
+    save_data()
     await interaction.response.send_message('Panel posted.', ephemeral=True)
 
 @bot.tree.command(name='on', description='Turn the ticket system on (staff)')
@@ -4265,7 +4284,7 @@ class Blacklist(commands.GroupCog, name='blacklist'):
                 if isinstance(ch, (discord.VoiceChannel, discord.StageChannel)):
                     ow.update(connect=False)
                 if hide:
-                    ow.update(view_channel=False)
+                    ow.update(view_channel=True if ch.id == self.bot.data.get('ticket_panel') else False)
                 await ch.set_permissions(role, overwrite=ow, reason='Blacklist role setup')
             except discord.HTTPException:
                 pass
@@ -4350,6 +4369,10 @@ class Blacklist(commands.GroupCog, name='blacklist'):
         self.table()[str(user.id)] = {'reason': reason, 'by': interaction.user.id, 'ts': time.time()}
         self.bot.save_data()
         note = ''
+        if await dm_blacklisted(interaction.guild, user, reason, self.mode()):
+            note = ' I DMed them.'
+        else:
+            note = " ⚠️ I couldn't DM them (DMs closed)."
         if member is not None:
             if self.mode() != 'alert':
                 await self.enforce(member)
@@ -4368,6 +4391,10 @@ class Blacklist(commands.GroupCog, name='blacklist'):
         if self.table().pop(str(user.id), None) is None:
             return await interaction.response.send_message("They aren't on the blacklist.", ephemeral=True)
         self.bot.save_data()
+        try:
+            await user.send(embed=Embed(title='✅ You were removed from the blacklist', description=f'You can use tickets and **{interaction.guild.name}** normally again.', color=discord.Color.green()))
+        except discord.HTTPException:
+            pass
         had = await self.take_role(interaction.guild, user.id)
         await interaction.response.send_message(f'✅ Removed {user.mention} from the blacklist.' + (' Their blacklist role was removed too.' if had else ''), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
@@ -4416,6 +4443,182 @@ class Blacklist(commands.GroupCog, name='blacklist'):
         self.bot.save_data()
         note = '' if self.bot.intents.members else '\n⚠️ Join detection needs Server Members Intent (`MEMBERS_INTENT=1`). Ticket blocking works either way.'
         await interaction.response.send_message(f'✅ When a blacklisted person joins: **{action.name}**.{note}', ephemeral=True)
+APPEAL_FIELDS = [('why', 'Why were you blacklisted?', discord.TextStyle.short, True), ('story', 'What happened? (your side of the story)', discord.TextStyle.paragraph, True), ('reason', 'Why should we remove your blacklist?', discord.TextStyle.paragraph, True), ('change', 'What will you do differently?', discord.TextStyle.paragraph, True), ('proof', 'Any proof or links? (optional)', discord.TextStyle.paragraph, False)]
+
+def appeal_can_decide(member):
+    return member.guild_permissions.administrator or member == member.guild.owner or is_manager(member)
+
+async def send_appeal_dm(guild, user, channel):
+    """DMs the blacklisted person their application. Returns True if the DM went through."""
+    e = Embed(title='⚖️ Blacklist Appeal Application', description=f'You opened an appeal ticket in **{guild.name}**.\n\nClick **Fill out application** below and answer every question honestly. When you send it, it is posted in your ticket ({channel.mention}) and our high ranks will decide whether to remove your blacklist.\n\n{DIV}\n⚠️ You only get **one** application per ticket. Lying or spamming will get your appeal denied.', color=discord.Color.gold())
+    e.set_footer(text=f'{BUSINESS_NAME} • {INVITE_FOOTER}')
+    view = discord.ui.View(timeout=None)
+    view.add_item(AppealFill(guild.id, channel.id))
+    try:
+        await user.send(embed=e, view=view)
+        return True
+    except discord.HTTPException:
+        return False
+
+class AppealFill(discord.ui.DynamicItem[discord.ui.Button], template='appeal:fill:(?P<g>[0-9]+):(?P<c>[0-9]+)'):
+
+    def __init__(self, gid, cid):
+        super().__init__(discord.ui.Button(label='Fill out application', emoji='📝', style=discord.ButtonStyle.success, custom_id=f'appeal:fill:{gid}:{cid}'))
+        self.gid, self.cid = (gid, cid)
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match['g']), int(match['c']))
+
+    async def callback(self, interaction: discord.Interaction):
+        guild = bot.get_guild(self.gid)
+        ch = guild.get_channel(self.cid) if guild else None
+        if ch is None or str(interaction.user.id) != ch.topic:
+            return await interaction.response.send_message('This appeal ticket is closed. Open a new **Blacklist Appeal** ticket in the server if you still want to appeal.', ephemeral=True)
+        with in_guild(self.gid):
+            done = tmeta(self.cid).get('appeal_submitted')
+        if done:
+            return await interaction.response.send_message('You already sent your application. Please wait for a decision.', ephemeral=True)
+        await interaction.response.send_modal(AppealModal(self.gid, self.cid))
+
+class AppealModal(discord.ui.Modal, title='Blacklist Appeal'):
+
+    def __init__(self, gid, cid):
+        super().__init__(timeout=1800)
+        self.gid, self.cid = (gid, cid)
+        self.inputs = {}
+        for key, label, style, req in APPEAL_FIELDS:
+            ti = discord.ui.TextInput(label=label[:45], style=style, required=req, max_length=900 if style is discord.TextStyle.paragraph else 200)
+            self.inputs[key] = ti
+            self.add_item(ti)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        guild = bot.get_guild(self.gid)
+        ch = guild.get_channel(self.cid) if guild else None
+        if ch is None:
+            return await interaction.response.send_message('That ticket was closed. Open a new appeal ticket.', ephemeral=True)
+        with in_guild(self.gid):
+            meta = tmeta(self.cid)
+            if meta.get('appeal_submitted'):
+                return await interaction.response.send_message('You already sent your application.', ephemeral=True)
+            meta['appeal_submitted'] = time.time()
+            save_data()
+            rec = data.get('blacklist', {}).get(str(interaction.user.id))
+            esc = guild.get_role(ESCALATE_ROLE_ID) if ESCALATE_ROLE_ID else None
+            mgr = find_manager_role(guild)
+        e = Embed(title='⚖️ Blacklist Appeal Application', description=f'Submitted by {interaction.user.mention} (`{interaction.user.id}`)', color=discord.Color.gold())
+        if rec:
+            e.add_field(name='⛔ Blacklisted for', value=str(rec.get('reason', 'Unknown'))[:1000], inline=False)
+            e.add_field(name='Blacklisted by', value=f"<@{rec.get('by', 0)}> <t:{int(rec.get('ts', 0))}:R>", inline=False)
+        for key, label, style, req in APPEAL_FIELDS:
+            val = self.inputs[key].value.strip() or '*No answer*'
+            e.add_field(name=label, value=val[:1024], inline=False)
+        e.set_thumbnail(url=interaction.user.display_avatar.url)
+        e.set_footer(text='High ranks: use the buttons below to approve or deny.')
+        ping = mgr or esc
+        try:
+            await ch.send(ping.mention if ping else None, embed=e, view=AppealDecisionView(), allowed_mentions=discord.AllowedMentions(roles=True, users=False))
+        except discord.HTTPException:
+            with in_guild(self.gid):
+                tmeta(self.cid).pop('appeal_submitted', None)
+                save_data()
+            return await interaction.response.send_message('Something went wrong sending your application. Please try again.', ephemeral=True)
+        done = Embed(title='✅ Application sent', description=f'Your application was posted in {ch.mention}. Our high ranks will review it and you will get a DM with the decision.', color=discord.Color.green())
+        try:
+            await interaction.response.edit_message(embed=done, view=None)
+        except discord.HTTPException:
+            await interaction.response.send_message(embed=done)
+
+class AppealDenyModal(discord.ui.Modal, title='Deny appeal'):
+    note = discord.ui.TextInput(label='Reason (the user will see this)', style=discord.TextStyle.paragraph, required=False, max_length=500)
+
+    def __init__(self, message):
+        super().__init__(timeout=600)
+        self.message = message
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await finish_appeal(interaction, self.message, False, self.note.value.strip() or 'No reason given')
+
+async def finish_appeal(interaction, message, approved, note=None):
+    guild, channel = (interaction.guild, interaction.channel)
+    uid = int(channel.topic)
+    meta = tmeta(channel.id)
+    if meta.get('appeal_decision'):
+        return await interaction.response.send_message('A decision was already made on this appeal.', ephemeral=True)
+    meta['appeal_decision'] = 'approved' if approved else 'denied'
+    save_data()
+    try:
+        user = await bot.fetch_user(uid)
+    except discord.HTTPException:
+        user = None
+    removed = False
+    if approved:
+        bl = bot.get_cog('blacklist')
+        removed = bl.table().pop(str(uid), None) is not None
+        save_data()
+        had_role = await bl.take_role(guild, uid)
+        color, title = (discord.Color.green(), '✅ Appeal approved')
+        text = f'{interaction.user.mention} approved this appeal. The blacklist was removed' + (' and the blacklist role was taken off.' if had_role else '.')
+        dm = Embed(title='✅ Your blacklist appeal was approved', description=f'You have been removed from the **{guild.name}** blacklist. You can use tickets and the server normally again.\n\nPlease follow the rules so this does not happen again.', color=discord.Color.green())
+    else:
+        color, title = (discord.Color.red(), '❌ Appeal denied')
+        text = f'{interaction.user.mention} denied this appeal.\n**Reason:** {note}'
+        dm = Embed(title='❌ Your blacklist appeal was denied', description=f'Your appeal in **{guild.name}** was denied. You stay blacklisted.\n**Reason:** {note}', color=discord.Color.red())
+    dm.set_footer(text=f'{BUSINESS_NAME} • {INVITE_FOOTER}')
+    dmed = True
+    if user is not None:
+        try:
+            await user.send(embed=dm)
+        except discord.HTTPException:
+            dmed = False
+    else:
+        dmed = False
+    try:
+        await message.edit(view=None)
+    except discord.HTTPException:
+        pass
+    out = Embed(title=title, description=text + ('' if dmed else "\n⚠️ I couldn't DM them the result (their DMs are closed). Please tell them in this ticket."), color=color)
+    if interaction.response.is_done():
+        await channel.send(embed=out, allowed_mentions=discord.AllowedMentions.none())
+    else:
+        await interaction.response.send_message(embed=out, allowed_mentions=discord.AllowedMentions.none())
+    await mod_log(guild, '⚖️ Appeal ' + ('approved' if approved else 'denied'), interaction.user, user or f'<@{uid}>', note, color)
+
+class AppealDecisionView(discord.ui.View):
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    async def interaction_check(self, interaction: discord.Interaction):
+        if not appeal_can_decide(interaction.user):
+            await interaction.response.send_message('Only high ranks (management or admins) can decide appeals.', ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label='Approve (unblacklist)', emoji='✅', style=discord.ButtonStyle.success, custom_id='appeal:approve')
+    async def approve(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await finish_appeal(interaction, interaction.message, True)
+
+    @discord.ui.button(label='Deny', emoji='❌', style=discord.ButtonStyle.danger, custom_id='appeal:deny')
+    async def deny(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(AppealDenyModal(interaction.message))
+
+async def dm_blacklisted(guild, user, reason, mode):
+    e = Embed(title='⛔ You have been blacklisted', description=f'You were blacklisted from **{guild.name}**.\n\n**Reason:** {reason}', color=discord.Color.red())
+    if mode == 'ban':
+        e.add_field(name='What this means', value='You have been banned from the server.', inline=False)
+    else:
+        e.add_field(name='What this means', value="You can't open support or purchase tickets" + (' and you were removed from the server.' if mode == 'kick' else ' and you can no longer talk in the server.'), inline=False)
+    if mode == 'alert':
+        panel = guild.get_channel(data.get('ticket_panel', 0))
+        where = panel.mention if panel else 'the ticket channel'
+        e.add_field(name='Think this is a mistake?', value=f'Go to {where} and open a **Blacklist Appeal** ticket. It is the only ticket you can open. You will get a DM with an application to fill out, and our high ranks will decide if you get unblacklisted.', inline=False)
+    e.set_footer(text=f'{BUSINESS_NAME} • {INVITE_FOOTER}')
+    try:
+        await user.send(embed=e)
+        return True
+    except discord.HTTPException:
+        return False
 PRIORITIES = {'low': ('🟢', 'Low'), 'normal': ('', 'Normal'), 'high': ('🟠', 'High'), 'urgent': ('🔴', 'Urgent')}
 AUTOCLOSE_GRACE = 12 * 3600
 
