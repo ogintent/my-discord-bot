@@ -4127,6 +4127,62 @@ class PingGuard(commands.GroupCog, name='protectping'):
         for k, v in (('enabled', True), ('users', []), ('roles', []), ('restricted', [])):
             c.setdefault(k, v)
         return c
+    RULE_NAME = 'Ping Protection'
+
+    def patterns(self):
+        c = self.cfg()
+        out = []
+        for prefix, ids in (('<@!?', c['users']), ('<@&', c['roles'])):
+            ids = [str(i) for i in ids]
+            for n in range(0, len(ids), 12):
+                out.append(prefix + '(?:' + '|'.join(ids[n:n + 12]) + ')>')
+        return out[:10]
+
+    def exempt(self, guild):
+        c = self.cfg()
+        keep = [staff_role(guild), find_manager_role(guild), guild.get_role(ESCALATE_ROLE_ID) if ESCALATE_ROLE_ID else None]
+        if not guild.me.top_role.is_default():
+            keep.append(guild.me.top_role)
+        if c['restricted']:
+            keep += [r for r in guild.roles if not r.is_default() and r.id not in c['restricted'] and (not r.managed)]
+        seen, out = (set(), [])
+        for r in keep:
+            if r is not None and r.id not in seen:
+                seen.add(r.id)
+                out.append(r)
+        return out[:20]
+
+    async def sync_automod(self, guild):
+        """Makes Discord itself block the ping before it is sent (so nobody gets notified). Returns a short status note."""
+        c = self.cfg()
+        want = c['enabled'] and bool(self.patterns())
+        rule = None
+        try:
+            if c.get('automod_rule'):
+                try:
+                    rule = await guild.fetch_automod_rule(c['automod_rule'])
+                except discord.NotFound:
+                    rule = None
+            if not want:
+                if rule is not None:
+                    await rule.delete(reason='Ping protection off')
+                c.pop('automod_rule', None)
+                self.bot.save_data()
+                return ''
+            trigger = discord.AutoModTrigger(type=discord.AutoModRuleTriggerType.keyword, regex_patterns=self.patterns())
+            actions = [discord.AutoModRuleAction(custom_message="You can't ping this member or role.")]
+            ex = self.exempt(guild)
+            if rule is None:
+                rule = await guild.create_automod_rule(name=self.RULE_NAME, event_type=discord.AutoModRuleEventType.message_send, trigger=trigger, actions=actions, enabled=True, exempt_roles=ex, reason='Ping protection')
+            else:
+                await rule.edit(trigger=trigger, actions=actions, enabled=True, exempt_roles=ex, reason='Ping protection')
+            c['automod_rule'] = rule.id
+            self.bot.save_data()
+            return '\n✅ Discord AutoMod is blocking the pings **before they are sent**, so nobody gets notified.'
+        except discord.Forbidden:
+            return '\n⚠️ To stop the notification itself I need the **Manage Server** permission. Until then I can only delete the message *after* it pings.'
+        except discord.HTTPException as ex:
+            return f'\n⚠️ AutoMod setup failed: {ex.text[:150]}'
 
     def check_message(self, message):
         """Returns the list of protected targets (display names) the author is not allowed to ping, or []."""
@@ -4206,7 +4262,9 @@ class PingGuard(commands.GroupCog, name='protectping'):
         if role:
             done.append(role.mention)
         self.bot.save_data()
-        await interaction.response.send_message(f"🔕 Now protected from pings: {', '.join(done)}", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        await interaction.response.defer(ephemeral=True)
+        note = await self.sync_automod(interaction.guild)
+        await interaction.followup.send(f"🔕 Now protected from pings: {', '.join(done)}{note}", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @app_commands.command(name='remove', description='Stop protecting a member or role')
     @admin_only()
@@ -4217,7 +4275,9 @@ class PingGuard(commands.GroupCog, name='protectping'):
         if role and role.id in c['roles']:
             c['roles'].remove(role.id)
         self.bot.save_data()
-        await interaction.response.send_message('✅ Removed.', ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        note = await self.sync_automod(interaction.guild)
+        await interaction.followup.send('✅ Removed.' + note, ephemeral=True)
 
     @app_commands.command(name='restrict', description="Set which role can't ping protected members (for example your Member role)")
     @app_commands.describe(role='The role that is blocked from pinging', remove='Remove this role from the blocked list instead')
@@ -4230,14 +4290,18 @@ class PingGuard(commands.GroupCog, name='protectping'):
         elif role.id not in c['restricted']:
             c['restricted'].append(role.id)
         self.bot.save_data()
-        await interaction.response.send_message(f"{('✅ No longer blocked' if remove else '🚫 Blocked from pinging protected members')}: {role.mention}", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        await interaction.response.defer(ephemeral=True)
+        note = await self.sync_automod(interaction.guild)
+        await interaction.followup.send(f"{('✅ No longer blocked' if remove else '🚫 Blocked from pinging protected members')}: {role.mention}{note}", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @app_commands.command(name='toggle', description='Turn ping protection on or off')
     @admin_only()
     async def toggle(self, interaction: discord.Interaction, enabled: bool):
         self.cfg()['enabled'] = enabled
         self.bot.save_data()
-        await interaction.response.send_message(f"Ping protection is now **{('ON' if enabled else 'OFF')}**.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        note = await self.sync_automod(interaction.guild)
+        await interaction.followup.send(f"Ping protection is now **{('ON' if enabled else 'OFF')}**.{note}", ephemeral=True)
 
     @app_commands.command(name='status', description='Show who is protected and who is blocked from pinging')
     @admin_only()
@@ -4248,6 +4312,7 @@ class PingGuard(commands.GroupCog, name='protectping'):
         e.add_field(name='Protected members', value=' '.join((f'<@{i}>' for i in c['users'])) or 'Nobody', inline=False)
         e.add_field(name='Protected roles', value=' '.join((f'<@&{i}>' for i in c['roles'])) or 'None', inline=False)
         e.add_field(name='Blocked from pinging', value=' '.join((f'<@&{i}>' for i in c['restricted'])) or 'Everyone except staff (use /protectping restrict to limit it to a role)', inline=False)
+        e.add_field(name='Instant blocking', value='✅ On (Discord AutoMod)' if c.get('automod_rule') else '❌ Not set up. I need **Manage Server**, then run `/protectping add` again.', inline=False)
         e.set_footer(text='Staff and admins are never blocked. Replies are fine, only @mentions typed in the message count. 3 tries in 10 minutes = 10 minute timeout.')
         await interaction.response.send_message(embed=e, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
