@@ -135,7 +135,7 @@ class MyBot(commands.Bot):
         self.add_view(OpenView())
         self.add_view(CloseView())
         self.add_view(AppealDecisionView())
-        self.add_dynamic_items(AppealFill)
+        self.add_dynamic_items(AppealFill, TesterFill)
         self.data, self.save_data, self.is_staff, self.mod_log = (data, save_data, is_staff, mod_log)
         await self.add_cog(AntiSpam(self))
         await self.add_cog(AntiNuke(self))
@@ -583,23 +583,15 @@ async def tickets_off(interaction: discord.Interaction):
     await interaction.response.send_message('⛔ Tickets are now **OFF**.', ephemeral=True)
 
 @bot.tree.command(name='hidetoggle', description='Hide/show this ticket from its owner (staff)')
+@app_commands.describe(visible='Leave empty to flip it, or choose True to show / False to hide')
 @staff_only()
-async def hidetoggle(interaction: discord.Interaction):
+async def hidetoggle(interaction: discord.Interaction, visible: Optional[bool]=None):
     owner = await get_owner(interaction.guild, interaction.channel)
     if not owner:
         return await interaction.response.send_message('Use this inside a ticket.', ephemeral=True)
-    hidden = interaction.channel.overwrites_for(owner).view_channel is False
+    hidden = interaction.channel.overwrites_for(owner).view_channel is False if visible is None else visible
     await interaction.channel.set_permissions(owner, view_channel=hidden, send_messages=True, attach_files=True)
     await interaction.response.send_message('👁️ Ticket is now **visible** to the user.' if hidden else '🙈 Ticket is now **hidden** from the user.')
-
-@bot.tree.command(name='unhide', description='Make this ticket visible to its owner again (staff)')
-@staff_only()
-async def unhide(interaction: discord.Interaction):
-    owner = await get_owner(interaction.guild, interaction.channel)
-    if not owner:
-        return await interaction.response.send_message('Use this inside a ticket.', ephemeral=True)
-    await interaction.channel.set_permissions(owner, view_channel=True, send_messages=True, attach_files=True)
-    await interaction.response.send_message('👁️ Ticket is now **visible** to the user.')
 
 @bot.tree.command(name='addticket', description='Add a member to this ticket (staff)')
 @staff_only()
@@ -938,7 +930,7 @@ async def help_cmd(interaction: discord.Interaction):
     e = Embed(title=f'📖 {BUSINESS_NAME} • Command Guide', description=f'Everything the bot can do, grouped by category.\n*Commands marked (staff) only show for staff.*\n{DIV}', color=BRAND_COLOR)
     if guild_icon(interaction.guild):
         e.set_thumbnail(url=guild_icon(interaction.guild))
-    e.add_field(name='🎫 Tickets', value='/close · /on · /off · /unhide · /hidetoggle · /reseller-ticket · /escalate · /addticket · /purgetickets (staff)', inline=False)
+    e.add_field(name='🎫 Tickets', value='/close · /on · /off · /hidetoggle · /dmtesterapp · /reseller-ticket · /escalate · /addticket · /purgetickets (staff)', inline=False)
     e.add_field(name='⭐ Vouches', value='/vouch · /vouchstats', inline=False)
     e.add_field(name='🔨 Moderation', value='/kick · /ban · /idban · /softban · /unban · /timeout · /untimeout · /warn · /warnings · /delwarn · /clearwarnings · /nick · /addrole · /removerole · /purge · /slowmode · /lock · /unlock', inline=False)
     e.add_field(name='🏠 Server', value='/website · /setwebsite · /setimage · /embed · /ticketpanel · /say (staff)', inline=False)
@@ -4684,6 +4676,95 @@ async def dm_blacklisted(guild, user, reason, mode):
         return True
     except discord.HTTPException:
         return False
+TESTER_FIELDS = [('products', 'Which products do you want to test?', discord.TextStyle.short, True), ('exp', 'Have you tested software/cheats before?', discord.TextStyle.paragraph, True), ('specs', 'Your PC specs (CPU, GPU, Windows)', discord.TextStyle.paragraph, True), ('time', 'How often can you test and give feedback?', discord.TextStyle.short, True), ('why', 'Why should we pick you as a tester?', discord.TextStyle.paragraph, True)]
+
+class TesterFill(discord.ui.DynamicItem[discord.ui.Button], template='testerapp:fill:(?P<g>[0-9]+):(?P<c>[0-9]+)'):
+
+    def __init__(self, gid, cid):
+        super().__init__(discord.ui.Button(label='Fill out application', emoji='📝', style=discord.ButtonStyle.success, custom_id=f'testerapp:fill:{gid}:{cid}'))
+        self.gid, self.cid = (gid, cid)
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match['g']), int(match['c']))
+
+    async def callback(self, interaction: discord.Interaction):
+        guild = bot.get_guild(self.gid)
+        ch = guild.get_channel(self.cid) if guild else None
+        if ch is None:
+            return await interaction.response.send_message('That ticket was closed. Ask staff to send you the application again.', ephemeral=True)
+        with in_guild(self.gid):
+            meta = tmeta(self.cid)
+            target, done = (meta.get('tester_for'), meta.get('tester_submitted'))
+        if interaction.user.id != target:
+            return await interaction.response.send_message("This application isn't for you.", ephemeral=True)
+        if done:
+            return await interaction.response.send_message('You already sent your application. Please wait for staff.', ephemeral=True)
+        await interaction.response.send_modal(TesterModal(self.gid, self.cid))
+
+class TesterModal(discord.ui.Modal, title='Tester Application'):
+
+    def __init__(self, gid, cid):
+        super().__init__(timeout=1800)
+        self.gid, self.cid = (gid, cid)
+        self.inputs = {}
+        for key, label, style, req in TESTER_FIELDS:
+            ti = discord.ui.TextInput(label=label[:45], style=style, required=req, max_length=900 if style is discord.TextStyle.paragraph else 200)
+            self.inputs[key] = ti
+            self.add_item(ti)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        guild = bot.get_guild(self.gid)
+        ch = guild.get_channel(self.cid) if guild else None
+        if ch is None:
+            return await interaction.response.send_message('That ticket was closed.', ephemeral=True)
+        with in_guild(self.gid):
+            meta = tmeta(self.cid)
+            if meta.get('tester_submitted'):
+                return await interaction.response.send_message('You already sent your application.', ephemeral=True)
+            meta['tester_submitted'] = time.time()
+            save_data()
+        e = Embed(title='🧪 Tester Application', description=f'Submitted by {interaction.user.mention} (`{interaction.user.id}`)', color=discord.Color.blurple())
+        for key, label, style, req in TESTER_FIELDS:
+            e.add_field(name=label, value=(self.inputs[key].value.strip() or '*No answer*')[:1024], inline=False)
+        e.set_thumbnail(url=interaction.user.display_avatar.url)
+        try:
+            await ch.send(embed=e, allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            with in_guild(self.gid):
+                tmeta(self.cid).pop('tester_submitted', None)
+                save_data()
+            return await interaction.response.send_message('Something went wrong sending your application. Please try again.', ephemeral=True)
+        done = Embed(title='✅ Application sent', description=f'Your tester application was posted in {ch.mention}. Staff will review it and get back to you there.', color=discord.Color.green())
+        try:
+            await interaction.response.edit_message(embed=done, view=None)
+        except discord.HTTPException:
+            await interaction.response.send_message(embed=done)
+
+@bot.tree.command(name='dmtesterapp', description='DM the ticket owner a tester application; their answers get posted here (staff)')
+@app_commands.describe(member='Who to send it to (default: the person who opened this ticket)')
+@staff_only()
+async def dmtesterapp(interaction: discord.Interaction, member: Optional[discord.Member]=None):
+    ch = interaction.channel
+    if not is_ticket(ch):
+        return await interaction.response.send_message('Use this inside a ticket channel.', ephemeral=True)
+    target = member or await get_owner(interaction.guild, ch)
+    if target is None or target.bot:
+        return await interaction.response.send_message("I couldn't find who to send it to. Pick a `member`.", ephemeral=True)
+    meta = tmeta(ch.id)
+    meta['tester_for'] = target.id
+    meta.pop('tester_submitted', None)
+    save_data()
+    e = Embed(title=f'🧪 {BUSINESS_NAME} Tester Application', description=f'Staff in **{interaction.guild.name}** asked you to apply as a product tester.\n\nClick **Fill out application** below and answer every question. When you send it, your answers are posted in your ticket ({ch.mention}) for staff to review.\n\n{DIV}\n⚠️ You can only send one application per ticket.', color=discord.Color.blurple())
+    e.set_footer(text=f'{BUSINESS_NAME} • {INVITE_FOOTER}')
+    view = discord.ui.View(timeout=None)
+    view.add_item(TesterFill(interaction.guild.id, ch.id))
+    try:
+        await target.send(embed=e, view=view)
+    except discord.HTTPException:
+        await ch.send(f"{target.mention} I couldn't DM you (your DMs are closed). Click the button here to fill out the tester application instead.", view=view, allowed_mentions=discord.AllowedMentions(users=[target]))
+        return await interaction.response.send_message(f"⚠️ {target.mention}'s DMs are closed, so I posted the application button in this ticket instead.", ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+    await interaction.response.send_message(f'📨 Sent the tester application to {target.mention}. Their answers will be posted here.', ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 PRIORITIES = {'low': ('🟢', 'Low'), 'normal': ('', 'Normal'), 'high': ('🟠', 'High'), 'urgent': ('🔴', 'Urgent')}
 AUTOCLOSE_GRACE = 12 * 3600
 
